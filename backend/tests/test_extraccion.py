@@ -1,13 +1,17 @@
+import time
 from types import SimpleNamespace
 
-import pytest
 from fastapi.testclient import TestClient
+import httpx
+import pytest
 
 from app.config import Settings
 from app.ia.extractor import (
     VERSION_PROMPT,
     ErrorConfiguracionIA,
     ErrorExtraccionIA,
+    ErrorTimeoutIA,
+    _crear_cliente_gemini,
     extraer_documento_desde_imagen,
 )
 from app.main import app
@@ -42,14 +46,22 @@ def _extraccion_ejemplo(total: int = 1485120) -> ExtraccionDocumento:
 
 
 class _ClienteFakeGemini:
-    def __init__(self, respuesta: object | None = None, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        respuesta: object | None = None,
+        error: Exception | None = None,
+        demora_s: float = 0.0,
+    ) -> None:
         self._respuesta = respuesta
         self._error = error
+        self._demora_s = demora_s
         self.llamadas: list[dict] = []
         self.models = self
 
     def generate_content(self, **kwargs):
         self.llamadas.append(kwargs)
+        if self._demora_s > 0:
+            time.sleep(self._demora_s)
         if self._error is not None:
             raise self._error
         return self._respuesta
@@ -97,7 +109,7 @@ class TestExtractorIA:
             )
 
     def test_falla_si_api_lanza_excepcion(self) -> None:
-        cliente_fake = _ClienteFakeGemini(error=RuntimeError("timeout de red"))
+        cliente_fake = _ClienteFakeGemini(error=RuntimeError("error interno de red"))
         settings = Settings(gemini_api_key="clave-de-prueba", gemini_model="modelo-test")
         with pytest.raises(ErrorExtraccionIA):
             extraer_documento_desde_imagen(
@@ -106,6 +118,50 @@ class TestExtractorIA:
                 settings=settings,
                 client=cliente_fake,
             )
+
+    def test_cliente_gemini_configura_timeout_en_milisegundos(self) -> None:
+        cliente = _crear_cliente_gemini(api_key="clave-de-prueba", timeout_s=30.0)
+        try:
+            assert cliente._api_client._http_options.timeout == 30000
+        finally:
+            if hasattr(cliente, "close"):
+                cliente.close()
+
+    def test_extractor_lanza_error_timeout_si_httpx_expira(self) -> None:
+        cliente_fake = _ClienteFakeGemini(error=httpx.ReadTimeout("timed out"))
+        settings = Settings(
+            gemini_api_key="clave-de-prueba",
+            gemini_model="modelo-test",
+            gemini_timeout_s=12.0,
+        )
+        with pytest.raises(ErrorTimeoutIA) as exc_info:
+            extraer_documento_desde_imagen(
+                imagen_bytes=b"\x89PNG\r\n\x1a\nfalso",
+                mime_type="image/png",
+                settings=settings,
+                client=cliente_fake,
+            )
+        assert "Tiempo de espera agotado" in str(exc_info.value)
+        assert "12 s" in str(exc_info.value)
+
+    def test_extractor_corta_llamada_colgada_por_timeout(self) -> None:
+        cliente_colgado = _ClienteFakeGemini(demora_s=1.5)
+        settings = Settings(
+            gemini_api_key="clave-de-prueba",
+            gemini_model="modelo-test",
+            gemini_timeout_s=0.1,
+        )
+        inicio = time.perf_counter()
+        with pytest.raises(ErrorTimeoutIA) as exc_info:
+            extraer_documento_desde_imagen(
+                imagen_bytes=b"\x89PNG\r\n\x1a\nfalso",
+                mime_type="image/png",
+                settings=settings,
+                client=cliente_colgado,
+            )
+        duracion = time.perf_counter() - inicio
+        assert duracion < 0.8
+        assert "Tiempo de espera agotado" in str(exc_info.value)
 
 
 class TestEndpointExtraerPrueba:
@@ -151,6 +207,48 @@ class TestEndpointExtraerPrueba:
         assert body["validacion"]["estado_sugerido"] == "por_revisar"
         assert body["validacion"]["errores"][0]["regla"] == "neto_mas_iva_igual_total"
         assert body["validacion"]["errores"][0]["valor_sugerido"] == 1485120
+
+    def test_endpoint_devuelve_estado_error_y_504_en_timeout(self, monkeypatch) -> None:
+        def _fake_timeout(imagen_bytes: bytes, mime_type: str, settings=None, client=None):
+            raise ErrorTimeoutIA("Tiempo de espera agotado (30 s) al consultar el modelo prueba.")
+
+        monkeypatch.setattr(
+            router_extraccion,
+            "extraer_documento_desde_imagen",
+            _fake_timeout,
+        )
+
+        client = TestClient(app)
+        resp = client.post(
+            "/extraer-prueba",
+            files={"archivo": ("guia.png", b"\x89PNG\r\n\x1a\n1234", "image/png")},
+        )
+
+        assert resp.status_code == 504
+        body = resp.json()
+        assert body["estado"] == "error"
+        assert "Tiempo de espera agotado" in body["motivo"]
+
+    def test_endpoint_devuelve_estado_error_y_502_en_fallo_ia(self, monkeypatch) -> None:
+        def _fake_error(imagen_bytes: bytes, mime_type: str, settings=None, client=None):
+            raise ErrorExtraccionIA("Error 503 Service Unavailable")
+
+        monkeypatch.setattr(
+            router_extraccion,
+            "extraer_documento_desde_imagen",
+            _fake_error,
+        )
+
+        client = TestClient(app)
+        resp = client.post(
+            "/extraer-prueba",
+            files={"archivo": ("guia.png", b"\x89PNG\r\n\x1a\n1234", "image/png")},
+        )
+
+        assert resp.status_code == 502
+        body = resp.json()
+        assert body["estado"] == "error"
+        assert "503" in body["motivo"]
 
     def test_health_endpoint(self) -> None:
         client = TestClient(app)

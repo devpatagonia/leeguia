@@ -1,0 +1,1188 @@
+{
+  "semilla": 20261215,
+  "conjunto": "prueba",
+  "total_documentos": 30,
+  "documentos": [
+    {
+      "archivo": "doc_021.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76456780-3",
+      "razon_social_emisor": "Barraca de Fierro Coronel S.A.",
+      "folio": "83563",
+      "fecha_emision": "2026-02-19",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 12.0,
+          "monto": 180000
+        },
+        {
+          "descripcion": "Grava chancada 3/4 m3",
+          "cantidad": 2.0,
+          "monto": 75900
+        },
+        {
+          "descripcion": "Perfil metalcon estructural 60x38x6 m",
+          "cantidad": 16.0,
+          "monto": 140800
+        }
+      ],
+      "neto": 396700,
+      "iva": 75373,
+      "total": 472073
+    },
+    {
+      "archivo": "doc_022.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "desenfoque",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77890125-0",
+      "razon_social_emisor": "Insumos de Obra Santa Barbara SpA",
+      "folio": "18198",
+      "fecha_emision": "2026-07-04",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Plancha zinc acanalada 0,35 mm x 3,66 m",
+          "cantidad": 40.0,
+          "monto": 406000
+        },
+        {
+          "descripcion": "Tubo PVC sanitario 110 mm x 6 m",
+          "cantidad": 14.0,
+          "monto": 188300
+        },
+        {
+          "descripcion": "Tornillo drywall 6x1 caja 500 un",
+          "cantidad": 7.0,
+          "monto": 53550
+        },
+        {
+          "descripcion": "Clavos corrientes 3 pulgadas bolsa 5 kg",
+          "cantidad": 6.0,
+          "monto": 63600
+        },
+        {
+          "descripcion": "Carretilla concretera 90 L rueda maciza",
+          "cantidad": 5.0,
+          "monto": 243000
+        }
+      ],
+      "neto": 954450,
+      "iva": 181346,
+      "total": 1135796
+    },
+    {
+      "archivo": "doc_023.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "rotacion",
+        "sombra"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76246810-7",
+      "razon_social_emisor": "Aislaciones y Cubiertas Chiguayante Ltda.",
+      "folio": "59299",
+      "fecha_emision": "2026-06-17",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Ladrillo fiscal cocido unidad",
+          "cantidad": 21.0,
+          "monto": 8820
+        },
+        {
+          "descripcion": "Alambre recocido N 18 rollo 5 kg",
+          "cantidad": 10.0,
+          "monto": 136000
+        },
+        {
+          "descripcion": "Bisagra acero pomel 3,5 pulgadas par",
+          "cantidad": 25.0,
+          "monto": 86250
+        }
+      ],
+      "neto": 231070,
+      "iva": 43903,
+      "total": 274973
+    },
+    {
+      "archivo": "doc_024.pdf",
+      "formato": "pdf",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77357913-K",
+      "razon_social_emisor": "Fijaciones y Pernos San Pedro SpA",
+      "folio": "87889",
+      "fecha_emision": "2026-01-19",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Adhesivo ceramico doble accion 25 kg",
+          "cantidad": 22.0,
+          "monto": 146300
+        },
+        {
+          "descripcion": "Carretilla concretera 90 L rueda maciza",
+          "cantidad": 3.0,
+          "monto": 161400
+        },
+        {
+          "descripcion": "Malla Acma C-92 2,6 x 5 m",
+          "cantidad": 7.0,
+          "monto": 232050
+        },
+        {
+          "descripcion": "Cemento Portland especial saco 25 kg",
+          "cantidad": 31.0,
+          "monto": 136400
+        },
+        {
+          "descripcion": "Pino dimensionado 2x4x3,2 m",
+          "cantidad": 14.0,
+          "monto": 40600
+        }
+      ],
+      "neto": 716750,
+      "iva": 136182,
+      "total": 852932
+    },
+    {
+      "archivo": "doc_025.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76123456-0",
+      "razon_social_emisor": "Aridos y Maderas Quilleco Ltda.",
+      "folio": "92010",
+      "fecha_emision": "2026-01-31",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Pino dimensionado 2x4x3,2 m",
+          "cantidad": 28.0,
+          "monto": 85400
+        },
+        {
+          "descripcion": "Carretilla concretera 90 L rueda maciza",
+          "cantidad": 6.0,
+          "monto": 364200
+        },
+        {
+          "descripcion": "Bloque hormigon 14x19x39 cm",
+          "cantidad": 18.0,
+          "monto": 19800
+        }
+      ],
+      "neto": 469400,
+      "iva": 89186,
+      "total": 558586
+    },
+    {
+      "archivo": "doc_026.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "sombra",
+        "desenfoque",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76890123-6",
+      "razon_social_emisor": "Ferreteria Industrial Biobio SpA",
+      "folio": "32658",
+      "fecha_emision": "2026-04-21",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 15.0,
+          "monto": 213750
+        },
+        {
+          "descripcion": "Adhesivo ceramico doble accion 25 kg",
+          "cantidad": 36.0,
+          "monto": 225000
+        },
+        {
+          "descripcion": "Bloque hormigon 14x19x39 cm",
+          "cantidad": 17.0,
+          "monto": 20400
+        }
+      ],
+      "neto": 459150,
+      "iva": 87238,
+      "total": 546388
+    },
+    {
+      "archivo": "doc_027.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "baja_resolucion",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "77234560-7",
+      "razon_social_emisor": "Distribuidora Constructora Laja S.A.",
+      "folio": "59008",
+      "fecha_emision": "2026-07-22",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Bloque hormigon 14x19x39 cm",
+          "cantidad": 37.0,
+          "monto": 48100
+        }
+      ],
+      "neto": 48100,
+      "iva": 9139,
+      "total": 57239
+    },
+    {
+      "archivo": "doc_028.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "rotacion",
+        "baja_resolucion"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76543210-3",
+      "razon_social_emisor": "Maderas y Tableros Mulchen Ltda.",
+      "folio": "56410",
+      "fecha_emision": "2026-08-13",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Cable electrico NYA 2,5 mm rollo 100 m",
+          "cantidad": 4.0,
+          "monto": 167600
+        },
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 30.0,
+          "monto": 442500
+        },
+        {
+          "descripcion": "Plancha yeso carton 10 mm 1,2x2,4 m",
+          "cantidad": 23.0,
+          "monto": 193200
+        }
+      ],
+      "neto": 803300,
+      "iva": 152627,
+      "total": 955927
+    },
+    {
+      "archivo": "doc_029.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "77654321-7",
+      "razon_social_emisor": "Aceros y Perfiles Talcahuano SpA",
+      "folio": "72633",
+      "fecha_emision": "2026-01-11",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Lana mineral aislante rollo 50 mm",
+          "cantidad": 9.0,
+          "monto": 212850
+        },
+        {
+          "descripcion": "Disco corte metal 4,5 pulgadas caja 10 un",
+          "cantidad": 10.0,
+          "monto": 94500
+        },
+        {
+          "descripcion": "Malla Acma C-92 2,6 x 5 m",
+          "cantidad": 16.0,
+          "monto": 474400
+        },
+        {
+          "descripcion": "Tubo PVC sanitario 110 mm x 6 m",
+          "cantidad": 9.0,
+          "monto": 122850
+        },
+        {
+          "descripcion": "Ripio lavado seleccionado m3",
+          "cantidad": 4.0,
+          "monto": 137600
+        },
+        {
+          "descripcion": "Cable electrico NYA 2,5 mm rollo 100 m",
+          "cantidad": 7.0,
+          "monto": 264950
+        }
+      ],
+      "neto": 1307150,
+      "iva": 248358,
+      "total": 1555508
+    },
+    {
+      "archivo": "doc_030.pdf",
+      "formato": "pdf",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "sombra",
+        "rotacion"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76345675-7",
+      "razon_social_emisor": "Cementos y Morteros del Sur Ltda.",
+      "folio": "7593",
+      "fecha_emision": "2026-04-04",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Silicona neutra transparente tubo 300 ml",
+          "cantidad": 7.0,
+          "monto": 31850
+        },
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 20.0,
+          "monto": 303000
+        },
+        {
+          "descripcion": "Pintura latex blanco tineta 5 galones",
+          "cantidad": 10.0,
+          "monto": 413000
+        }
+      ],
+      "neto": 747850,
+      "iva": 142092,
+      "total": 889942
+    },
+    {
+      "archivo": "doc_031.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "rotacion",
+        "sombra"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76912340-7",
+      "razon_social_emisor": "Pinturas y Terminaciones Cabrero SpA",
+      "folio": "13364",
+      "fecha_emision": "2026-03-01",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 21.0,
+          "monto": 327600
+        },
+        {
+          "descripcion": "Silicona neutra transparente tubo 300 ml",
+          "cantidad": 13.0,
+          "monto": 50700
+        },
+        {
+          "descripcion": "Tornillo drywall 6x1 caja 500 un",
+          "cantidad": 3.0,
+          "monto": 20850
+        }
+      ],
+      "neto": 399150,
+      "iva": 75838,
+      "total": 474988
+    },
+    {
+      "archivo": "doc_032.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "rotacion",
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77123450-K",
+      "razon_social_emisor": "Electricidad y Gasfiteria Nacimiento Ltda.",
+      "folio": "88919",
+      "fecha_emision": "2026-02-23",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Plancha yeso carton 10 mm 1,2x2,4 m",
+          "cantidad": 37.0,
+          "monto": 257150
+        },
+        {
+          "descripcion": "Bloque hormigon 14x19x39 cm",
+          "cantidad": 15.0,
+          "monto": 18000
+        },
+        {
+          "descripcion": "Silicona neutra transparente tubo 300 ml",
+          "cantidad": 8.0,
+          "monto": 42400
+        },
+        {
+          "descripcion": "Adhesivo ceramico doble accion 25 kg",
+          "cantidad": 37.0,
+          "monto": 240500
+        },
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 12.0,
+          "monto": 167400
+        }
+      ],
+      "neto": 725450,
+      "iva": 137836,
+      "total": 863286
+    },
+    {
+      "archivo": "doc_033.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76456780-3",
+      "razon_social_emisor": "Barraca de Fierro Coronel S.A.",
+      "folio": "25253",
+      "fecha_emision": "2026-09-11",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Pino dimensionado 2x4x3,2 m",
+          "cantidad": 25.0,
+          "monto": 76250
+        },
+        {
+          "descripcion": "Pintura latex blanco tineta 5 galones",
+          "cantidad": 12.0,
+          "monto": 532800
+        },
+        {
+          "descripcion": "Adhesivo ceramico doble accion 25 kg",
+          "cantidad": 34.0,
+          "monto": 178500
+        },
+        {
+          "descripcion": "Lana mineral aislante rollo 50 mm",
+          "cantidad": 10.0,
+          "monto": 243000
+        }
+      ],
+      "neto": 1030550,
+      "iva": 195804,
+      "total": 1226354
+    },
+    {
+      "archivo": "doc_034.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "sombra",
+        "desenfoque",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77890125-0",
+      "razon_social_emisor": "Insumos de Obra Santa Barbara SpA",
+      "folio": "79377",
+      "fecha_emision": "2026-08-27",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Clavos corrientes 3 pulgadas bolsa 5 kg",
+          "cantidad": 2.0,
+          "monto": 21800
+        },
+        {
+          "descripcion": "Plancha yeso carton 10 mm 1,2x2,4 m",
+          "cantidad": 2.0,
+          "monto": 15400
+        },
+        {
+          "descripcion": "Adhesivo ceramico doble accion 25 kg",
+          "cantidad": 8.0,
+          "monto": 52000
+        },
+        {
+          "descripcion": "Plancha zinc acanalada 0,35 mm x 3,66 m",
+          "cantidad": 24.0,
+          "monto": 264000
+        },
+        {
+          "descripcion": "Lana mineral aislante rollo 50 mm",
+          "cantidad": 1.0,
+          "monto": 24700
+        }
+      ],
+      "neto": 377900,
+      "iva": 71801,
+      "total": 449701
+    },
+    {
+      "archivo": "doc_035.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "baja_resolucion",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76246810-7",
+      "razon_social_emisor": "Aislaciones y Cubiertas Chiguayante Ltda.",
+      "folio": "38626",
+      "fecha_emision": "2026-03-10",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Silicona neutra transparente tubo 300 ml",
+          "cantidad": 7.0,
+          "monto": 28700
+        },
+        {
+          "descripcion": "Esmalte sintetico gris galon",
+          "cantidad": 10.0,
+          "monto": 186500
+        },
+        {
+          "descripcion": "Ladrillo fiscal cocido unidad",
+          "cantidad": 8.0,
+          "monto": 2560
+        }
+      ],
+      "neto": 217760,
+      "iva": 41374,
+      "total": 259134
+    },
+    {
+      "archivo": "doc_036.pdf",
+      "formato": "pdf",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77357913-K",
+      "razon_social_emisor": "Fijaciones y Pernos San Pedro SpA",
+      "folio": "53179",
+      "fecha_emision": "2026-06-03",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Tornillo drywall 6x1 caja 500 un",
+          "cantidad": 12.0,
+          "monto": 80400
+        },
+        {
+          "descripcion": "Plancha yeso carton 10 mm 1,2x2,4 m",
+          "cantidad": 21.0,
+          "monto": 180600
+        },
+        {
+          "descripcion": "Lana mineral aislante rollo 50 mm",
+          "cantidad": 9.0,
+          "monto": 221400
+        },
+        {
+          "descripcion": "Alambre recocido N 18 rollo 5 kg",
+          "cantidad": 11.0,
+          "monto": 115500
+        }
+      ],
+      "neto": 597900,
+      "iva": 113601,
+      "total": 711501
+    },
+    {
+      "archivo": "doc_037.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76123456-0",
+      "razon_social_emisor": "Aridos y Maderas Quilleco Ltda.",
+      "folio": "51304",
+      "fecha_emision": "2026-06-02",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Cemento Portland especial saco 25 kg",
+          "cantidad": 6.0,
+          "monto": 25500
+        },
+        {
+          "descripcion": "Esmalte sintetico gris galon",
+          "cantidad": 11.0,
+          "monto": 240900
+        },
+        {
+          "descripcion": "Alambre recocido N 18 rollo 5 kg",
+          "cantidad": 18.0,
+          "monto": 214200
+        },
+        {
+          "descripcion": "Plancha yeso carton 10 mm 1,2x2,4 m",
+          "cantidad": 15.0,
+          "monto": 108000
+        },
+        {
+          "descripcion": "Tornillo drywall 6x1 caja 500 un",
+          "cantidad": 1.0,
+          "monto": 6650
+        }
+      ],
+      "neto": 595250,
+      "iva": 113098,
+      "total": 708348
+    },
+    {
+      "archivo": "doc_038.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "desenfoque",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76890123-6",
+      "razon_social_emisor": "Ferreteria Industrial Biobio SpA",
+      "folio": "19677",
+      "fecha_emision": "2026-04-18",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Cable electrico NYA 2,5 mm rollo 100 m",
+          "cantidad": 5.0,
+          "monto": 210750
+        },
+        {
+          "descripcion": "Tubo PVC sanitario 110 mm x 6 m",
+          "cantidad": 22.0,
+          "monto": 265100
+        },
+        {
+          "descripcion": "Arena gruesa lavada m3",
+          "cantidad": 2.0,
+          "monto": 63900
+        }
+      ],
+      "neto": 539750,
+      "iva": 102552,
+      "total": 642302
+    },
+    {
+      "archivo": "doc_039.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "rotacion",
+        "sombra"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "77234560-7",
+      "razon_social_emisor": "Distribuidora Constructora Laja S.A.",
+      "folio": "3338",
+      "fecha_emision": "2026-01-30",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Adhesivo ceramico doble accion 25 kg",
+          "cantidad": 6.0,
+          "monto": 32700
+        },
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 29.0,
+          "monto": 427750
+        },
+        {
+          "descripcion": "Plancha yeso carton 10 mm 1,2x2,4 m",
+          "cantidad": 7.0,
+          "monto": 56000
+        },
+        {
+          "descripcion": "Pino dimensionado 2x4x3,2 m",
+          "cantidad": 2.0,
+          "monto": 6500
+        },
+        {
+          "descripcion": "Plancha zinc acanalada 0,35 mm x 3,66 m",
+          "cantidad": 1.0,
+          "monto": 11750
+        }
+      ],
+      "neto": 534700,
+      "iva": 101593,
+      "total": 636293
+    },
+    {
+      "archivo": "doc_040.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "rotacion",
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76543210-3",
+      "razon_social_emisor": "Maderas y Tableros Mulchen Ltda.",
+      "folio": "47988",
+      "fecha_emision": "2026-10-21",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Arena gruesa lavada m3",
+          "cantidad": 12.0,
+          "monto": 389400
+        },
+        {
+          "descripcion": "Grava chancada 3/4 m3",
+          "cantidad": 1.5,
+          "monto": 56550
+        },
+        {
+          "descripcion": "Cable electrico NYA 2,5 mm rollo 100 m",
+          "cantidad": 8.0,
+          "monto": 333200
+        }
+      ],
+      "neto": 779150,
+      "iva": 148038,
+      "total": 927188
+    },
+    {
+      "archivo": "doc_041.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "77654321-7",
+      "razon_social_emisor": "Aceros y Perfiles Talcahuano SpA",
+      "folio": "73591",
+      "fecha_emision": "2026-02-13",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Cable electrico NYA 2,5 mm rollo 100 m",
+          "cantidad": 5.0,
+          "monto": 185750
+        },
+        {
+          "descripcion": "Plancha zinc acanalada 0,35 mm x 3,66 m",
+          "cantidad": 37.0,
+          "monto": 434750
+        },
+        {
+          "descripcion": "Grava chancada 3/4 m3",
+          "cantidad": 3.0,
+          "monto": 103200
+        },
+        {
+          "descripcion": "Cemento Portland especial saco 25 kg",
+          "cantidad": 39.0,
+          "monto": 189150
+        }
+      ],
+      "neto": 912850,
+      "iva": 173442,
+      "total": 1086292
+    },
+    {
+      "archivo": "doc_042.pdf",
+      "formato": "pdf",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "sombra",
+        "rotacion"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76345675-7",
+      "razon_social_emisor": "Cementos y Morteros del Sur Ltda.",
+      "folio": "69936",
+      "fecha_emision": "2026-10-13",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Cable electrico NYA 2,5 mm rollo 100 m",
+          "cantidad": 6.0,
+          "monto": 252300
+        },
+        {
+          "descripcion": "Plancha zinc acanalada 0,35 mm x 3,66 m",
+          "cantidad": 7.0,
+          "monto": 84700
+        },
+        {
+          "descripcion": "Ripio lavado seleccionado m3",
+          "cantidad": 5.0,
+          "monto": 158250
+        },
+        {
+          "descripcion": "Tubo PVC sanitario 110 mm x 6 m",
+          "cantidad": 20.0,
+          "monto": 224000
+        },
+        {
+          "descripcion": "Bloque hormigon 14x19x39 cm",
+          "cantidad": 35.0,
+          "monto": 38500
+        },
+        {
+          "descripcion": "Cemento Portland especial saco 25 kg",
+          "cantidad": 29.0,
+          "monto": 140650
+        }
+      ],
+      "neto": 898400,
+      "iva": 170696,
+      "total": 1069096
+    },
+    {
+      "archivo": "doc_043.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "baja_resolucion",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76912340-7",
+      "razon_social_emisor": "Pinturas y Terminaciones Cabrero SpA",
+      "folio": "39355",
+      "fecha_emision": "2026-04-11",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Tubo PVC sanitario 110 mm x 6 m",
+          "cantidad": 7.0,
+          "monto": 101500
+        },
+        {
+          "descripcion": "Clavos corrientes 3 pulgadas bolsa 5 kg",
+          "cantidad": 13.0,
+          "monto": 137800
+        },
+        {
+          "descripcion": "Tornillo drywall 6x1 caja 500 un",
+          "cantidad": 2.0,
+          "monto": 14300
+        },
+        {
+          "descripcion": "Grava chancada 3/4 m3",
+          "cantidad": 5.0,
+          "monto": 155000
+        }
+      ],
+      "neto": 408600,
+      "iva": 77634,
+      "total": 486234
+    },
+    {
+      "archivo": "doc_044.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "rotacion",
+        "baja_resolucion"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77123450-K",
+      "razon_social_emisor": "Electricidad y Gasfiteria Nacimiento Ltda.",
+      "folio": "52682",
+      "fecha_emision": "2026-02-14",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Bisagra acero pomel 3,5 pulgadas par",
+          "cantidad": 9.0,
+          "monto": 23850
+        },
+        {
+          "descripcion": "Malla Acma C-92 2,6 x 5 m",
+          "cantidad": 4.0,
+          "monto": 144200
+        },
+        {
+          "descripcion": "Pintura latex blanco tineta 5 galones",
+          "cantidad": 7.0,
+          "monto": 257950
+        }
+      ],
+      "neto": 426000,
+      "iva": 80940,
+      "total": 506940
+    },
+    {
+      "archivo": "doc_045.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76456780-3",
+      "razon_social_emisor": "Barraca de Fierro Coronel S.A.",
+      "folio": "80289",
+      "fecha_emision": "2026-07-27",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Arena gruesa lavada m3",
+          "cantidad": 11.0,
+          "monto": 363550
+        },
+        {
+          "descripcion": "Carretilla concretera 90 L rueda maciza",
+          "cantidad": 3.0,
+          "monto": 173100
+        },
+        {
+          "descripcion": "Fierro estriado A630 10 mm x 6 m",
+          "cantidad": 6.0,
+          "monto": 37800
+        },
+        {
+          "descripcion": "Cable electrico NYA 2,5 mm rollo 100 m",
+          "cantidad": 2.0,
+          "monto": 74300
+        },
+        {
+          "descripcion": "Plancha yeso carton 10 mm 1,2x2,4 m",
+          "cantidad": 15.0,
+          "monto": 117750
+        },
+        {
+          "descripcion": "Alambre recocido N 18 rollo 5 kg",
+          "cantidad": 14.0,
+          "monto": 172900
+        }
+      ],
+      "neto": 939400,
+      "iva": 178486,
+      "total": 1117886
+    },
+    {
+      "archivo": "doc_046.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "desenfoque",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77890125-0",
+      "razon_social_emisor": "Insumos de Obra Santa Barbara SpA",
+      "folio": "72650",
+      "fecha_emision": "2026-02-22",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Esmalte sintetico gris galon",
+          "cantidad": 3.0,
+          "monto": 66600
+        }
+      ],
+      "neto": 66600,
+      "iva": 12654,
+      "total": 79254
+    },
+    {
+      "archivo": "doc_047.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "rotacion",
+        "sombra"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76246810-7",
+      "razon_social_emisor": "Aislaciones y Cubiertas Chiguayante Ltda.",
+      "folio": "6760",
+      "fecha_emision": "2026-11-14",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Bisagra acero pomel 3,5 pulgadas par",
+          "cantidad": 17.0,
+          "monto": 59500
+        },
+        {
+          "descripcion": "Tornillo drywall 6x1 caja 500 un",
+          "cantidad": 1.0,
+          "monto": 8900
+        },
+        {
+          "descripcion": "Malla Acma C-92 2,6 x 5 m",
+          "cantidad": 12.0,
+          "monto": 402600
+        },
+        {
+          "descripcion": "Cable electrico NYA 2,5 mm rollo 100 m",
+          "cantidad": 3.0,
+          "monto": 139950
+        },
+        {
+          "descripcion": "Grava chancada 3/4 m3",
+          "cantidad": 1.5,
+          "monto": 53400
+        }
+      ],
+      "neto": 664350,
+      "iva": 126226,
+      "total": 790576
+    },
+    {
+      "archivo": "doc_048.pdf",
+      "formato": "pdf",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77357913-K",
+      "razon_social_emisor": "Fijaciones y Pernos San Pedro SpA",
+      "folio": "20122",
+      "fecha_emision": "2026-03-11",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Disco corte metal 4,5 pulgadas caja 10 un",
+          "cantidad": 15.0,
+          "monto": 148500
+        },
+        {
+          "descripcion": "Cemento Portland especial saco 25 kg",
+          "cantidad": 10.0,
+          "monto": 44000
+        },
+        {
+          "descripcion": "Plancha zinc acanalada 0,35 mm x 3,66 m",
+          "cantidad": 7.0,
+          "monto": 87150
+        }
+      ],
+      "neto": 279650,
+      "iva": 53134,
+      "total": 332784
+    },
+    {
+      "archivo": "doc_049.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "rotacion",
+        "jpeg",
+        "sombra"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76123456-0",
+      "razon_social_emisor": "Aridos y Maderas Quilleco Ltda.",
+      "folio": "82223",
+      "fecha_emision": "2026-10-03",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Disco corte metal 4,5 pulgadas caja 10 un",
+          "cantidad": 7.0,
+          "monto": 56700
+        },
+        {
+          "descripcion": "Ladrillo fiscal cocido unidad",
+          "cantidad": 2.0,
+          "monto": 740
+        },
+        {
+          "descripcion": "Bloque hormigon 14x19x39 cm",
+          "cantidad": 37.0,
+          "monto": 40700
+        },
+        {
+          "descripcion": "Fierro estriado A630 10 mm x 6 m",
+          "cantidad": 39.0,
+          "monto": 237900
+        }
+      ],
+      "neto": 336040,
+      "iva": 63848,
+      "total": 399888
+    },
+    {
+      "archivo": "doc_050.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "sombra",
+        "desenfoque",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76890123-6",
+      "razon_social_emisor": "Ferreteria Industrial Biobio SpA",
+      "folio": "84968",
+      "fecha_emision": "2026-08-12",
+      "rut_receptor": "77412890-5",
+      "items": [
+        {
+          "descripcion": "Tubo PVC sanitario 110 mm x 6 m",
+          "cantidad": 18.0,
+          "monto": 223200
+        },
+        {
+          "descripcion": "Tornillo drywall 6x1 caja 500 un",
+          "cantidad": 23.0,
+          "monto": 173650
+        },
+        {
+          "descripcion": "Disco corte metal 4,5 pulgadas caja 10 un",
+          "cantidad": 11.0,
+          "monto": 107800
+        },
+        {
+          "descripcion": "Ladrillo fiscal cocido unidad",
+          "cantidad": 22.0,
+          "monto": 9240
+        }
+      ],
+      "neto": 513890,
+      "iva": 97639,
+      "total": 611529
+    }
+  ]
+}

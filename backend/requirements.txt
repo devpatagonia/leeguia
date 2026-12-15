@@ -7,5 +7,7 @@ alembic>=1.14.0
 psycopg[binary]>=3.2.0
 google-genai>=1.0.0
 python-multipart>=0.0.18
+pymupdf>=1.24.0
+pillow>=11.0.0
 pytest>=8.3.0
 httpx>=0.27.0

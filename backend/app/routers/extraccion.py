@@ -1,47 +1,39 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.ia.extractor import (
     ErrorConfiguracionIA,
     ErrorExtraccionIA,
+    ErrorTimeoutIA,
     extraer_documento_desde_imagen,
+)
+from app.normalizacion import normalizar_extraccion
+from app.preprocesamiento import (
+    ErrorFormatoNoSoportado,
+    ErrorPreprocesamiento,
+    preparar_imagen_para_ia,
 )
 from app.reglas import evaluar_documento
 from app.schemas import RespuestaExtraccionPrueba
 
 router = APIRouter(tags=["Extraccion"])
 
-MIME_TYPES_PERMITIDOS = {
-    "image/jpeg": "image/jpeg",
-    "image/jpg": "image/jpeg",
-    "image/png": "image/png",
-    "image/webp": "image/webp",
-}
 MAX_TAMANO_BYTES = 15 * 1024 * 1024  # 15 MB
 
 
 @router.post(
     "/extraer-prueba",
     response_model=RespuestaExtraccionPrueba,
-    summary="Extrae y valida una imagen sin guardar en base de datos",
+    summary="Extrae y valida una imagen o PDF sin guardar en base de datos",
 )
 async def extraer_prueba(
     archivo: UploadFile = File(
         ...,
-        description="Imagen de guia de despacho o factura (JPEG, PNG o WEBP).",
+        description="Imagen (JPEG, PNG o WEBP) o PDF de guia de despacho o factura.",
     ),
-) -> RespuestaExtraccionPrueba:
-    content_type = (archivo.content_type or "").lower()
-    mime_normalizado = MIME_TYPES_PERMITIDOS.get(content_type)
-    if mime_normalizado is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "Tipo de archivo no soportado. "
-                "Envia una imagen JPEG, PNG o WEBP."
-            ),
-        )
-
+) -> RespuestaExtraccionPrueba | JSONResponse:
     contenido = await archivo.read()
     if not contenido:
         raise HTTPException(
@@ -52,34 +44,70 @@ async def extraer_prueba(
     if len(contenido) > MAX_TAMANO_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="La imagen supera el tamano maximo permitido de 15 MB.",
+            detail="El archivo supera el tamano maximo permitido de 15 MB.",
         )
+
+    try:
+        imagen_bytes, mime_imagen = preparar_imagen_para_ia(
+            contenido=contenido,
+            mime_type=archivo.content_type,
+            nombre_archivo=archivo.filename,
+        )
+    except ErrorFormatoNoSoportado as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except ErrorPreprocesamiento as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
 
     settings = get_settings()
     try:
-        resultado_ia = extraer_documento_desde_imagen(
-            imagen_bytes=contenido,
-            mime_type=mime_normalizado,
+        resultado_ia = await run_in_threadpool(
+            extraer_documento_desde_imagen,
+            imagen_bytes=imagen_bytes,
+            mime_type=mime_imagen,
             settings=settings,
         )
     except ErrorConfiguracionIA as exc:
-        raise HTTPException(
+        return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
+            content={
+                "estado": "error",
+                "motivo": str(exc),
+                "detail": str(exc),
+            },
+        )
+    except ErrorTimeoutIA as exc:
+        return JSONResponse(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            content={
+                "estado": "error",
+                "motivo": str(exc),
+                "detail": str(exc),
+            },
+        )
     except ErrorExtraccionIA as exc:
-        raise HTTPException(
+        return JSONResponse(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
-        ) from exc
+            content={
+                "estado": "error",
+                "motivo": str(exc),
+                "detail": str(exc),
+            },
+        )
 
+    datos_normalizados = normalizar_extraccion(resultado_ia.datos)
     validacion = evaluar_documento(
-        resultado_ia.datos,
+        datos_normalizados,
         umbral_confianza=settings.umbral_confianza,
     )
 
     return RespuestaExtraccionPrueba(
-        datos=resultado_ia.datos,
+        datos=datos_normalizados,
         validacion=validacion,
         metadatos=resultado_ia.metadatos,
     )
