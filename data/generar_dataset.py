@@ -1,8 +1,9 @@
 """Generador de dataset sintetico de guias de despacho y facturas chilenas (LeeGuia).
 
-Produce 50 documentos sinteticos reproducibles con Pillow:
-- data/base/   (20 documentos + clave.json)
-- data/prueba/ (30 documentos + clave.json)
+Produce 60 documentos sinteticos reproducibles con Pillow y semilla fija:
+- data/base/    (20 documentos + clave.json)
+- data/prueba/  (30 documentos + clave.json)
+- data/dificil/ (10 documentos dificiles + clave.json)
 
 Todos los proveedores, direcciones, RUT y montos son ficticios.
 """
@@ -71,7 +72,8 @@ class ProveedorFicticio:
         return f"{cuerpo:,}".replace(",", ".") + f"-{dv}"
 
 
-RECEPTOR_CUERPO_RUT = "77412890"
+# RUT de Comercial Nandu SpA coincidente con los mockups: 76854019-5
+RECEPTOR_CUERPO_RUT = "76854019"
 RECEPTOR_RUT_NORM = f"{RECEPTOR_CUERPO_RUT}-{calcular_dv_rut(RECEPTOR_CUERPO_RUT)}"
 RECEPTOR_RUT_PUNTOS = (
     f"{int(RECEPTOR_CUERPO_RUT):,}".replace(",", ".")
@@ -214,7 +216,6 @@ PROVEEDORES: list[ProveedorFicticio] = [
 
 
 CATALOGO_ITEMS: list[tuple[str, int, int, int, bool]] = [
-    # (descripcion, precio_unitario_min, precio_unitario_max, cant_max, permite_decimal)
     ("Cemento Portland especial saco 25 kg", 4200, 4900, 80, False),
     ("Ripio lavado seleccionado m3", 28000, 36000, 16, True),
     ("Arena gruesa lavada m3", 26000, 34000, 14, True),
@@ -241,6 +242,20 @@ CATALOGO_ITEMS: list[tuple[str, int, int, int, bool]] = [
     ("Bisagra acero pomel 3,5 pulgadas par", 2400, 3500, 30, False),
     ("Esmalte sintetico gris galon", 18500, 24500, 14, False),
     ("Grava chancada 3/4 m3", 31000, 39000, 12, True),
+]
+
+
+PERFILES_DIFICIL: list[tuple[str, list[str]]] = [
+    ("desenfoque_fuerte", ["desenfoque_fuerte", "rotacion", "jpeg"]),
+    ("desenfoque_fuerte", ["desenfoque_fuerte", "sombra", "jpeg"]),
+    ("desenfoque_fuerte", ["desenfoque_fuerte", "rotacion", "sombra", "jpeg"]),
+    ("ancho_600px", ["ancho_600px", "rotacion", "jpeg"]),
+    ("ancho_600px", ["ancho_600px", "sombra", "jpeg"]),
+    ("perspectiva_celular", ["perspectiva_celular", "sombra", "jpeg"]),
+    ("perspectiva_celular", ["perspectiva_celular", "jpeg"]),
+    ("mancha_sobre_monto", ["mancha_monto", "rotacion", "jpeg"]),
+    ("pliegue_sobre_monto", ["pliegue_monto", "rotacion", "jpeg"]),
+    ("total_cortado_borde", ["total_cortado_borde", "jpeg"]),
 ]
 
 
@@ -301,7 +316,6 @@ def _dibujar_timbre_pdf417(
 
     for f in range(filas):
         for c in range(cols):
-            # Barras de inicio y fin tipicas de PDF417
             if c in (0, 2, cols - 1, cols - 3) or rng.random() < 0.48:
                 x0 = int(x + pad + c * celda_w)
                 y0 = int(y + pad + f * celda_h)
@@ -351,13 +365,11 @@ def _render_plantilla_clasica_sii(doc: dict, rng: random.Random) -> Image.Image:
         else "FACTURA ELECTRONICA"
     )
 
-    # Encabezado emisor (izquierda)
     draw.text((70, 75), prov.razon_social.upper(), fill=negro, font=f_titulo_emp)
     draw.text((70, 122), f"Giro: {prov.giro}", fill=gris, font=f_sub)
     draw.text((70, 152), f"Casa Matriz: {prov.direccion}, {prov.comuna}", fill=gris, font=f_sub)
     draw.text((70, 182), f"Region del Biobio - Fono: {prov.telefono}", fill=gris, font=f_sub)
 
-    # Recuadro rojo SII (derecha)
     rx0, ry0, rx1, ry1 = 760, 60, 1170, 245
     draw.rectangle([rx0, ry0, rx1, ry1], outline=rojo, width=4)
     draw.rectangle([rx0 + 6, ry0 + 6, rx1 - 6, ry1 - 6], outline=rojo, width=1)
@@ -372,11 +384,9 @@ def _render_plantilla_clasica_sii(doc: dict, rng: random.Random) -> Image.Image:
     draw.text((cx, ry0 + 154), f"N° {doc['folio']}", fill=rojo, font=f_sii_folio, anchor="mm")
     draw.text((cx, ry1 + 24), f"S.I.I. - {prov.oficina_sii}", fill=rojo, font=f_sec, anchor="mm")
 
-    # Fecha de emision
     fecha_imp = _formatear_fecha_impresa(doc["fecha_emision"], "texto")
     draw.text((70, 265), f"Fecha de Emision: {fecha_imp}", fill=negro, font=f_celda_b)
 
-    # Cuadro receptor
     draw.rectangle([70, 310, 1170, 465], outline=borde, width=2)
     draw.text((90, 326), "SENOR(ES):", fill=gris, font=f_sec)
     draw.text((240, 326), RECEPTOR_INFO["razon_social"], fill=negro, font=f_celda_b)
@@ -396,7 +406,6 @@ def _render_plantilla_clasica_sii(doc: dict, rng: random.Random) -> Image.Image:
     else:
         draw.text((70, 480), "Condicion de Pago: Credito 30 dias", fill=gris, font=f_sub)
 
-    # Tabla de items
     ty0 = 520
     ty_fin = 1140
     draw.rectangle([70, ty0, 1170, ty0 + 48], fill=fondo_th, outline=borde, width=2)
@@ -422,12 +431,10 @@ def _render_plantilla_clasica_sii(doc: dict, rng: random.Random) -> Image.Image:
         draw.line([(70, y_fila + 32), (1170, y_fila + 32)], fill=(220, 224, 230), width=1)
         y_fila += 66
 
-    # Timbre electronico (izquierda abajo)
     _dibujar_timbre_pdf417(draw, 85, 1215, 420, 175, rng)
     draw.text((295, 1412), "Timbre Electronico SII", fill=gris, font=f_peq, anchor="mm")
     draw.text((295, 1435), "Res. 80 de 2014 - Verifique documento: www.sii.cl", fill=gris, font=f_peq, anchor="mm")
 
-    # Cuadro totales (derecha abajo)
     tx0, ty_tot, tx1 = 740, 1215, 1170
     draw.rectangle([tx0, ty_tot, tx1, ty_tot + 185], outline=borde, width=2)
     draw.line([(tx0, ty_tot + 60), (tx1, ty_tot + 60)], fill=borde, width=1)
@@ -443,7 +450,6 @@ def _render_plantilla_clasica_sii(doc: dict, rng: random.Random) -> Image.Image:
     draw.text((tx0 + 20, ty_tot + 153), "TOTAL", fill=negro, font=f_sii_bold, anchor="lm")
     draw.text((tx1 - 20, ty_tot + 153), _fmt_clp(doc["total"]), fill=negro, font=f_sii_bold, anchor="rm")
 
-    # Acuse de recibo al pie
     draw.rectangle([70, 1495, 1170, 1650], outline=borde, width=1)
     draw.text((90, 1515), "Nombre: _____________________________   R.U.T.: ___________________", fill=gris, font=f_sub)
     draw.text((90, 1560), "Fecha:  _____________________________   Recinto: __________________", fill=gris, font=f_sub)
@@ -475,16 +481,13 @@ def _render_plantilla_moderna_corporativa(doc: dict, rng: random.Random) -> Imag
 
     prov: ProveedorFicticio = doc["proveedor"]
 
-    # Barra superior de acento
     draw.rectangle([0, 0, ANCHO_DOC, 26], fill=azul)
 
-    # Datos emisor izquierda
     draw.text((70, 68), prov.razon_social, fill=azul, font=f_emp)
     draw.text((70, 118), prov.giro, fill=gris, font=f_sub)
     draw.text((70, 148), f"{prov.direccion} - {prov.comuna}, Biobio", fill=gris, font=f_sub)
     draw.text((70, 178), f"Contacto: {prov.telefono}", fill=gris, font=f_sub)
 
-    # Recuadro SII derecha
     rx0, ry0, rx1, ry1 = 765, 58, 1170, 238
     draw.rectangle([rx0, ry0, rx1, ry1], fill=(255, 255, 255), outline=rojo, width=4)
     cx = (rx0 + rx1) // 2
@@ -497,7 +500,6 @@ def _render_plantilla_moderna_corporativa(doc: dict, rng: random.Random) -> Imag
     draw.text((cx, ry0 + 148), f"N° {doc['folio']}", fill=rojo, font=f_folio, anchor="mm")
     draw.text((cx, ry1 + 22), f"S.I.I. - {prov.oficina_sii}", fill=rojo, font=f_sec, anchor="mm")
 
-    # Tarjeta de datos del receptor y fecha
     draw.rectangle([70, 290, 1170, 470], fill=azul_claro, outline=linea, width=2)
     fecha_imp = _formatear_fecha_impresa(doc["fecha_emision"], "slash")
 
@@ -515,7 +517,6 @@ def _render_plantilla_moderna_corporativa(doc: dict, rng: random.Random) -> Imag
         font=f_celda,
     )
 
-    # Tabla con encabezado azul y filas alternadas
     ty0 = 515
     draw.rectangle([70, ty0, 1170, ty0 + 50], fill=azul)
     draw.text((95, ty0 + 25), "ITEM / DESCRIPCION", fill=(255, 255, 255), font=f_sec, anchor="lm")
@@ -537,15 +538,12 @@ def _render_plantilla_moderna_corporativa(doc: dict, rng: random.Random) -> Imag
         draw.line([(70, y_fila + 66), (1170, y_fila + 66)], fill=linea, width=1)
         y_fila += 66
 
-    # Linea divisoria inferior de tabla
     y_resumen = max(y_fila + 70, 1160)
     draw.line([(70, y_resumen - 25), (1170, y_resumen - 25)], fill=azul, width=2)
 
-    # Timbre a la izquierda
     _dibujar_timbre_pdf417(draw, 80, y_resumen, 410, 170, rng, color=(30, 38, 52))
     draw.text((285, y_resumen + 190), "Timbre Electronico SII - Documento Tributario", fill=gris, font=f_peq, anchor="mm")
 
-    # Tarjeta de totales a la derecha
     tx0, tx1 = 740, 1170
     draw.rectangle([tx0, y_resumen, tx1, y_resumen + 195], fill=(255, 255, 255), outline=linea, width=2)
     draw.text((tx0 + 24, y_resumen + 34), "Neto", fill=gris, font=f_celda, anchor="lm")
@@ -558,7 +556,6 @@ def _render_plantilla_moderna_corporativa(doc: dict, rng: random.Random) -> Imag
     draw.text((tx0 + 24, y_resumen + 160), "TOTAL A PAGAR", fill=(255, 255, 255), font=f_sii, anchor="lm")
     draw.text((tx1 - 24, y_resumen + 160), _fmt_clp(doc["total"]), fill=(255, 255, 255), font=f_sii, anchor="rm")
 
-    # Pie institucional
     draw.text(
         (620, 1685),
         f"{prov.razon_social}  |  {prov.direccion}, {prov.comuna}",
@@ -591,16 +588,13 @@ def _render_plantilla_compacta_bodega(doc: dict, rng: random.Random) -> Image.Im
         else "FACTURA ELECTRONICA"
     )
 
-    # Marco exterior simple
     draw.rectangle([55, 55, 1185, 1695], outline=tinta, width=2)
 
-    # Encabezado izquierdo
     draw.text((85, 85), prov.razon_social.upper(), fill=tinta, font=f_emp)
     draw.text((85, 130), prov.giro, fill=gris, font=f_mono)
     draw.text((85, 160), f"{prov.direccion}, {prov.comuna}", fill=gris, font=f_mono)
     draw.text((85, 190), f"Fono: {prov.telefono}", fill=gris, font=f_mono)
 
-    # Recuadro SII monocromo derecha
     rx0, ry0, rx1, ry1 = 760, 75, 1155, 245
     draw.rectangle([rx0, ry0, rx1, ry1], outline=tinta, width=4)
     cx = (rx0 + rx1) // 2
@@ -613,11 +607,9 @@ def _render_plantilla_compacta_bodega(doc: dict, rng: random.Random) -> Image.Im
     draw.text((cx, ry0 + 144), f"FOLIO N° {doc['folio']}", fill=tinta, font=f_folio, anchor="mm")
     draw.text((cx, ry1 + 22), f"S.I.I. - {prov.oficina_sii}", fill=tinta, font=f_mono_b, anchor="mm")
 
-    # Separador doble
     draw.line([(80, 290), (1160, 290)], fill=tinta, width=2)
     draw.line([(80, 296), (1160, 296)], fill=tinta, width=1)
 
-    # Receptor y fecha
     fecha_imp = _formatear_fecha_impresa(doc["fecha_emision"], "guion")
     draw.text((85, 318), f"FECHA EMISION : {fecha_imp}", fill=tinta, font=f_mono_b)
     draw.text((85, 354), f"SEÑORES       : {RECEPTOR_INFO['razon_social']}", fill=tinta, font=f_mono_b)
@@ -625,7 +617,6 @@ def _render_plantilla_compacta_bodega(doc: dict, rng: random.Random) -> Image.Im
     draw.text((85, 426), f"DIRECCION     : {RECEPTOR_INFO['direccion']}, {RECEPTOR_INFO['comuna']}", fill=tinta, font=f_mono)
     draw.text((85, 462), f"GIRO          : {RECEPTOR_INFO['giro']}", fill=gris, font=f_mono)
 
-    # Cabecera detalle
     ty0 = 520
     draw.line([(80, ty0), (1160, ty0)], fill=tinta, width=2)
     draw.text((90, ty0 + 22), "CANT", fill=tinta, font=f_mono_b, anchor="lm")
@@ -647,7 +638,6 @@ def _render_plantilla_compacta_bodega(doc: dict, rng: random.Random) -> Image.Im
     y_sep = max(y_fila + 60, 1130)
     draw.line([(80, y_sep), (1160, y_sep)], fill=tinta, width=2)
 
-    # Totales derecha
     ty_tot = y_sep + 35
     draw.text((740, ty_tot), "NETO     :", fill=tinta, font=f_mono_b)
     draw.text((1145, ty_tot), _fmt_clp(doc["neto"]), fill=tinta, font=f_mono_b, anchor="ra")
@@ -660,7 +650,6 @@ def _render_plantilla_compacta_bodega(doc: dict, rng: random.Random) -> Image.Im
     draw.text((1145, ty_tot + 102), _fmt_clp(doc["total"]), fill=tinta, font=f_folio, anchor="ra")
     draw.line([(735, ty_tot + 144), (1150, ty_tot + 144)], fill=tinta, width=3)
 
-    # Timbre izquierda
     _dibujar_timbre_pdf417(draw, 95, ty_tot - 5, 420, 165, rng, color=tinta)
     draw.text((305, ty_tot + 180), "Timbre Electronico SII - www.sii.cl", fill=gris, font=f_peq, anchor="mm")
 
@@ -675,7 +664,6 @@ def _aplicar_sombra(img: Image.Image, rng: random.Random) -> Image.Image:
     intensidad = rng.uniform(0.18, 0.34)
     esquina = rng.choice(["tl", "tr", "bl", "br"])
 
-    # Construir mascara de sombra en baja resolucion y escalar suavemente
     mw, mh = 120, 170
     mascara = Image.new("L", (mw, mh), 0)
     pixeles = mascara.load()
@@ -709,38 +697,240 @@ def _aplicar_rotacion(img: Image.Image, rng: random.Random) -> Image.Image:
     margen = 36
     lienzo = Image.new("RGB", (img.width + 2 * margen, img.height + 2 * margen), fondo)
     lienzo.paste(img, (margen, margen))
-    rotada = lienzo.rotate(
+    return lienzo.rotate(
         angulo,
         resample=Image.Resampling.BICUBIC,
         expand=False,
         fillcolor=fondo,
     )
-    return rotada
+
+
+def _resolver_sistema_lineal(matriz: list[list[float]], vector: list[float]) -> list[float]:
+    """Resuelve un sistema lineal Ax = b por eliminacion gaussiana con pivoteo parcial."""
+    n = len(vector)
+    a = [fila[:] + [vector[i]] for i, fila in enumerate(matriz)]
+
+    for col in range(n):
+        pivote = max(range(col, n), key=lambda r: abs(a[r][col]))
+        a[col], a[pivote] = a[pivote], a[col]
+        diag = a[col][col]
+        for j in range(col, n + 1):
+            a[col][j] /= diag
+        for r in range(n):
+            if r != col:
+                factor = a[r][col]
+                for j in range(col, n + 1):
+                    a[r][j] -= factor * a[col][j]
+
+    return [a[i][n] for i in range(n)]
+
+
+def _coeficientes_perspectiva(
+    origen: list[tuple[float, float]],
+    destino: list[tuple[float, float]],
+) -> tuple[float, ...]:
+    """Calcula coeficientes de Image.Transform.PERSPECTIVE (mapeo destino -> origen)."""
+    matriz: list[list[float]] = []
+    vector: list[float] = []
+    for (x_src, y_src), (x_dst, y_dst) in zip(origen, destino):
+        matriz.append([x_dst, y_dst, 1.0, 0.0, 0.0, 0.0, -x_src * x_dst, -x_src * y_dst])
+        vector.append(x_src)
+        matriz.append([0.0, 0.0, 0.0, x_dst, y_dst, 1.0, -y_src * x_dst, -y_src * y_dst])
+        vector.append(y_src)
+    return tuple(_resolver_sistema_lineal(matriz, vector))
+
+
+def _crear_fondo_mesa(ancho: int, alto: int, rng: random.Random) -> Image.Image:
+    """Genera un fondo de mesa de madera/melamina sintetico para fotos de celular."""
+    base_r = rng.randint(135, 165)
+    base_g = rng.randint(110, 138)
+    base_b = rng.randint(86, 112)
+    mesa = Image.new("RGB", (ancho, alto), (base_r, base_g, base_b))
+    draw = ImageDraw.Draw(mesa)
+    for y in range(0, alto, 6):
+        delta = rng.randint(-10, 10)
+        color = (
+            max(0, min(255, base_r + delta)),
+            max(0, min(255, base_g + delta)),
+            max(0, min(255, base_b + delta)),
+        )
+        draw.line([(0, y), (ancho, y)], fill=color, width=rng.randint(2, 5))
+    return mesa.filter(ImageFilter.GaussianBlur(radius=1.8))
+
+
+def _aplicar_perspectiva_celular(img: Image.Image, rng: random.Random) -> Image.Image:
+    """Simula una foto de celular tomada en angulo (trapecio sobre fondo de mesa)."""
+    w, h = img.size
+    out_w, out_h = 1380, 1880
+    mesa = _crear_fondo_mesa(out_w, out_h, rng)
+
+    inclinacion_izq = rng.choice([True, False])
+    despl_sup = rng.randint(130, 175)
+    despl_lat = rng.randint(20, 45) * (1 if inclinacion_izq else -1)
+
+    dst_quad = [
+        (float(despl_sup + despl_lat), 95.0),
+        (float(out_w - despl_sup + despl_lat), 120.0),
+        (float(out_w - 65), float(out_h - 85)),
+        (float(65), float(out_h - 110)),
+    ]
+    src_quad = [
+        (0.0, 0.0),
+        (float(w), 0.0),
+        (float(w), float(h)),
+        (0.0, float(h)),
+    ]
+
+    # Sombra proyectada de la hoja sobre la mesa
+    sombra_mask = Image.new("L", (out_w, out_h), 0)
+    draw_s = ImageDraw.Draw(sombra_mask)
+    quad_sombra = [(x + 14, y + 18) for x, y in dst_quad]
+    draw_s.polygon(quad_sombra, fill=140)
+    sombra_mask = sombra_mask.filter(ImageFilter.GaussianBlur(radius=14))
+    mesa = Image.composite(Image.new("RGB", (out_w, out_h), (30, 24, 18)), mesa, sombra_mask)
+
+    coefs = _coeficientes_perspectiva(src_quad, dst_quad)
+    hoja_rgba = img.convert("RGBA")
+    hoja_warped = hoja_rgba.transform(
+        (out_w, out_h),
+        Image.Transform.PERSPECTIVE,
+        coefs,
+        resample=Image.Resampling.BICUBIC,
+    )
+
+    mesa_rgba = mesa.convert("RGBA")
+    mesa_rgba.alpha_composite(hoja_warped)
+    return mesa_rgba.convert("RGB")
+
+
+def _aplicar_mancha_sobre_monto(img: Image.Image, rng: random.Random) -> Image.Image:
+    """Superpone una mancha traslucida (cafe/grasa) sobre la zona de montos totales."""
+    base = img.convert("RGBA")
+    overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    cx = rng.randint(920, 1060)
+    cy = rng.randint(1245, 1345)
+    rx = rng.randint(110, 145)
+    ry = rng.randint(65, 90)
+
+    # Cuerpo traslucido de la mancha (deja legibles los digitos debajo)
+    draw.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=(132, 92, 52, 72))
+    draw.ellipse(
+        [cx - rx + 18, cy - ry + 12, cx + rx - 24, cy + ry - 14],
+        fill=(148, 108, 66, 52),
+    )
+    # Borde anular caracteristico de mancha seca
+    draw.ellipse(
+        [cx - rx, cy - ry, cx + rx, cy + ry],
+        outline=(110, 72, 36, 115),
+        width=7,
+    )
+    # Pequeñas salpicaduras cercanas
+    for _ in range(4):
+        sx = cx + rng.randint(-rx - 40, rx + 35)
+        sy = cy + rng.randint(-ry - 35, ry + 35)
+        sr = rng.randint(8, 20)
+        draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(125, 86, 48, 82))
+
+    overlay = overlay.filter(ImageFilter.GaussianBlur(radius=3.5))
+    base.alpha_composite(overlay)
+    return base.convert("RGB")
+
+
+def _aplicar_pliegue_sobre_monto(img: Image.Image, rng: random.Random) -> Image.Image:
+    """Dibuja un pliegue de papel doblado cruzando la zona de totales."""
+    base = img.convert("RGBA")
+    overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    y_izq = rng.randint(1210, 1290)
+    y_der = y_izq + rng.randint(35, 95)
+
+    # Banda de sombra bajo el doblez y brillo sutil sobre el lomo
+    for offset, alpha in [
+        (-16, 20),
+        (-10, 38),
+        (-5, 62),
+        (0, 88),
+        (5, 58),
+        (12, 32),
+        (20, 16),
+    ]:
+        draw.line(
+            [(0, y_izq + offset), (base.width, y_der + offset)],
+            fill=(45, 42, 38, alpha),
+            width=6,
+        )
+    draw.line(
+        [(0, y_izq - 3), (base.width, y_der - 3)],
+        fill=(255, 255, 255, 95),
+        width=3,
+    )
+
+    overlay = overlay.filter(ImageFilter.GaussianBlur(radius=2.5))
+    base.alpha_composite(overlay)
+    return base.convert("RGB")
+
+
+def _aplicar_total_cortado_en_borde(img: Image.Image, plantilla: str) -> Image.Image:
+    """Recorta el encuadre cerca del borde inferior para cortar parcialmente el total."""
+    w, h = img.size
+    # Coordenada y aproximada de la linea del TOTAL segun plantilla (deja visible ~75-80 % de los digitos)
+    if plantilla == "clasica_sii":
+        y_corte = 1372
+    elif plantilla == "moderna_corporativa":
+        y_corte = 1323
+    else:
+        y_corte = 1285
+
+    y_corte = min(h, y_corte)
+    recortada = img.crop((20, 15, w - 18, y_corte))
+    return recortada
 
 
 def _aplicar_degradaciones(
     img: Image.Image,
     degradaciones: list[str],
     rng: random.Random,
+    plantilla: str = "clasica_sii",
 ) -> tuple[Image.Image, int]:
     """Aplica el conjunto de degradaciones indicado y devuelve (imagen, calidad_jpeg)."""
     resultado = img.copy()
     calidad_jpeg = 88
 
+    if "mancha_monto" in degradaciones:
+        resultado = _aplicar_mancha_sobre_monto(resultado, rng)
+
+    if "pliegue_monto" in degradaciones:
+        resultado = _aplicar_pliegue_sobre_monto(resultado, rng)
+
+    if "total_cortado_borde" in degradaciones:
+        resultado = _aplicar_total_cortado_en_borde(resultado, plantilla)
+
     if "sombra" in degradaciones:
         resultado = _aplicar_sombra(resultado, rng)
 
-    if "rotacion" in degradaciones:
+    if "perspectiva_celular" in degradaciones:
+        resultado = _aplicar_perspectiva_celular(resultado, rng)
+    elif "rotacion" in degradaciones:
         resultado = _aplicar_rotacion(resultado, rng)
 
-    if "baja_resolucion" in degradaciones:
+    if "ancho_600px" in degradaciones:
+        nuevo_ancho = 600
+        nuevo_alto = round(resultado.height * (nuevo_ancho / resultado.width))
+        resultado = resultado.resize((nuevo_ancho, nuevo_alto), Image.Resampling.BILINEAR)
+    elif "baja_resolucion" in degradaciones:
         escala = rng.uniform(0.62, 0.74)
         w_bajo = int(resultado.width * escala)
         h_bajo = int(resultado.height * escala)
         resultado = resultado.resize((w_bajo, h_bajo), Image.Resampling.BILINEAR)
         resultado = resultado.resize(img.size, Image.Resampling.BILINEAR)
 
-    if "desenfoque" in degradaciones:
+    if "desenfoque_fuerte" in degradaciones:
+        radio = rng.uniform(1.55, 1.85)
+        resultado = resultado.filter(ImageFilter.GaussianBlur(radius=radio))
+    elif "desenfoque" in degradaciones:
         radio = rng.uniform(0.55, 0.95)
         resultado = resultado.filter(ImageFilter.GaussianBlur(radius=radio))
 
@@ -776,7 +966,6 @@ def _seleccionar_degradaciones(indice: int, es_pdf: bool, rng: random.Random) ->
         ["rotacion", "sombra"],
     ]
     perfil = list(perfiles_foto[indice % len(perfiles_foto)])
-    # Evitar combinar desenfoque + baja_resolucion juntos para mantener legibilidad real
     if rng.random() < 0.15 and "sombra" not in perfil:
         perfil.append("sombra")
     return perfil
@@ -787,8 +976,11 @@ def _generar_datos_documento(
     es_pdf: bool,
     rng: random.Random,
     folios_usados: set[str],
+    degradaciones_fijas: list[str] | None = None,
+    categoria_dificil: str | None = None,
+    proveedor_override: ProveedorFicticio | None = None,
 ) -> dict:
-    proveedor = PROVEEDORES[(indice_global - 1) % len(PROVEEDORES)]
+    proveedor = proveedor_override or PROVEEDORES[(indice_global - 1) % len(PROVEEDORES)]
     tipo_documento = "guia_despacho" if indice_global % 2 == 1 else "factura"
 
     while True:
@@ -822,11 +1014,15 @@ def _generar_datos_documento(
     iva = round(neto * 0.19)
     total = neto + iva
 
-    degradaciones = _seleccionar_degradaciones(indice_global, es_pdf, rng)
+    degradaciones = (
+        list(degradaciones_fijas)
+        if degradaciones_fijas is not None
+        else _seleccionar_degradaciones(indice_global, es_pdf, rng)
+    )
     extension = "pdf" if es_pdf else "jpg"
     nombre_archivo = f"doc_{indice_global:03d}.{extension}"
 
-    return {
+    datos = {
         "indice": indice_global,
         "archivo": nombre_archivo,
         "formato": extension,
@@ -844,6 +1040,9 @@ def _generar_datos_documento(
         "iva": iva,
         "total": total,
     }
+    if categoria_dificil:
+        datos["categoria_dificil"] = categoria_dificil
+    return datos
 
 
 def _renderizar_documento(doc: dict, rng: random.Random) -> Image.Image:
@@ -856,7 +1055,7 @@ def _renderizar_documento(doc: dict, rng: random.Random) -> Image.Image:
 
 
 def _registro_clave(doc: dict) -> dict:
-    return {
+    registro = {
         "archivo": doc["archivo"],
         "formato": doc["formato"],
         "plantilla": doc["plantilla"],
@@ -872,6 +1071,25 @@ def _registro_clave(doc: dict) -> dict:
         "iva": doc["iva"],
         "total": doc["total"],
     }
+    if "categoria_dificil" in doc:
+        registro["categoria_dificil"] = doc["categoria_dificil"]
+    return registro
+
+
+def _guardar_clave(carpeta: Path, conjunto: str, semilla: int, registros: list[dict]) -> None:
+    (carpeta / "clave.json").write_text(
+        json.dumps(
+            {
+                "semilla": semilla,
+                "conjunto": conjunto,
+                "total_documentos": len(registros),
+                "documentos": registros,
+            },
+            indent=2,
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
 
 
 def generar_dataset(
@@ -880,37 +1098,41 @@ def generar_dataset(
     cantidad_base: int = 20,
     cantidad_prueba: int = 30,
 ) -> dict[str, int]:
-    """Genera los conjuntos base y prueba con sus archivos clave.json."""
+    """Genera los conjuntos base/, prueba/ y dificil/ con sus archivos clave.json."""
     rng = random.Random(semilla)
     folios_usados: set[str] = set()
 
-    # 8 documentos exportados como PDF: 3 en base (indices 5, 11, 18) y 5 en prueba (indices 24, 30, 36, 42, 48)
+    # 8 documentos exportados como PDF: 3 en base y 5 en prueba
     indices_pdf = {5, 11, 18, 24, 30, 36, 42, 48}
 
     dir_base = dir_salida / "base"
     dir_prueba = dir_salida / "prueba"
-    dir_base.mkdir(parents=True, exist_ok=True)
-    dir_prueba.mkdir(parents=True, exist_ok=True)
-
-    # Limpiar archivos previos del generador en ambas carpetas
-    for carpeta in (dir_base, dir_prueba):
+    dir_dificil = dir_salida / "dificil"
+    for carpeta in (dir_base, dir_prueba, dir_dificil):
+        carpeta.mkdir(parents=True, exist_ok=True)
         for viejo in carpeta.glob("doc_*.*"):
             viejo.unlink()
 
     claves_base: list[dict] = []
     claves_prueba: list[dict] = []
+    claves_dificil: list[dict] = []
 
-    total_docs = cantidad_base + cantidad_prueba
+    total_estandar = cantidad_base + cantidad_prueba
     pdfs_generados = 0
 
-    for indice in range(1, total_docs + 1):
+    for indice in range(1, total_estandar + 1):
         es_base = indice <= cantidad_base
         carpeta = dir_base if es_base else dir_prueba
         es_pdf = indice in indices_pdf
 
         doc = _generar_datos_documento(indice, es_pdf, rng, folios_usados)
         img_limpia = _renderizar_documento(doc, rng)
-        img_final, calidad_jpeg = _aplicar_degradaciones(img_limpia, doc["degradaciones"], rng)
+        img_final, calidad_jpeg = _aplicar_degradaciones(
+            img_limpia,
+            doc["degradaciones"],
+            rng,
+            plantilla=doc["plantilla"],
+        )
 
         ruta_archivo = carpeta / doc["archivo"]
         if es_pdf:
@@ -925,45 +1147,47 @@ def generar_dataset(
         else:
             claves_prueba.append(registro)
 
-    (dir_base / "clave.json").write_text(
-        json.dumps(
-            {
-                "semilla": semilla,
-                "conjunto": "base",
-                "total_documentos": len(claves_base),
-                "documentos": claves_base,
-            },
-            indent=2,
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
+    # Subconjunto dificil: 10 documentos nuevos con degradaciones exigentes pero legibles
+    for offset, (categoria, degrads) in enumerate(PERFILES_DIFICIL, start=1):
+        indice = total_estandar + offset
+        # Para el caso total_cortado_borde usamos plantilla clasica_sii para un corte preciso y limpio
+        prov_override = PROVEEDORES[0] if categoria == "total_cortado_borde" else None
+        doc = _generar_datos_documento(
+            indice_global=indice,
+            es_pdf=False,
+            rng=rng,
+            folios_usados=folios_usados,
+            degradaciones_fijas=degrads,
+            categoria_dificil=categoria,
+            proveedor_override=prov_override,
+        )
+        img_limpia = _renderizar_documento(doc, rng)
+        img_final, calidad_jpeg = _aplicar_degradaciones(
+            img_limpia,
+            doc["degradaciones"],
+            rng,
+            plantilla=doc["plantilla"],
+        )
+        ruta_archivo = dir_dificil / doc["archivo"]
+        img_final.save(ruta_archivo, format="JPEG", quality=calidad_jpeg)
+        claves_dificil.append(_registro_clave(doc))
 
-    (dir_prueba / "clave.json").write_text(
-        json.dumps(
-            {
-                "semilla": semilla,
-                "conjunto": "prueba",
-                "total_documentos": len(claves_prueba),
-                "documentos": claves_prueba,
-            },
-            indent=2,
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
+    _guardar_clave(dir_base, "base", semilla, claves_base)
+    _guardar_clave(dir_prueba, "prueba", semilla, claves_prueba)
+    _guardar_clave(dir_dificil, "dificil", semilla, claves_dificil)
 
     return {
         "base": len(claves_base),
         "prueba": len(claves_prueba),
-        "total": total_docs,
+        "dificil": len(claves_dificil),
+        "total": len(claves_base) + len(claves_prueba) + len(claves_dificil),
         "pdfs": pdfs_generados,
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Genera el dataset sintetico de 50 documentos DTE para LeeGuia."
+        description="Genera el dataset sintetico (base, prueba y dificil) para LeeGuia."
     )
     parser.add_argument(
         "--semilla",
@@ -975,15 +1199,17 @@ def main() -> None:
         "--salida",
         type=Path,
         default=ROOT_DIR / "data",
-        help="Directorio raiz de salida donde se crean base/ y prueba/.",
+        help="Directorio raiz de salida donde se crean base/, prueba/ y dificil/.",
     )
     args = parser.parse_args()
 
     resumen = generar_dataset(dir_salida=args.salida, semilla=args.semilla)
     print(
         f"Dataset sintetico generado en {args.salida} (semilla={args.semilla}): "
-        f"{resumen['base']} en base/, {resumen['prueba']} en prueba/ "
-        f"(total={resumen['total']}, PDFs={resumen['pdfs']})."
+        f"{resumen['base']} en base/, {resumen['prueba']} en prueba/, "
+        f"{resumen['dificil']} en dificil/ "
+        f"(total={resumen['total']}, PDFs={resumen['pdfs']}, "
+        f"RUT receptor={RECEPTOR_INFO['rut_normalizado']})."
     )
 
 

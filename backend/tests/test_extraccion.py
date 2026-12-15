@@ -35,7 +35,7 @@ def _extraccion_ejemplo(total: int = 1485120) -> ExtraccionDocumento:
         razon_social_emisor=CampoTexto(valor="Aridos y Maderas Quilleco Ltda.", confianza=95),
         folio=CampoTexto(valor="4821", confianza=99),
         fecha_emision=CampoTexto(valor="2026-12-10", confianza=97),
-        rut_receptor=CampoTexto(valor="12345675-0", confianza=94),
+        rut_receptor=CampoTexto(valor="76854019-5", confianza=94),
         items=[
             ItemExtraido(descripcion="Ripio lavado m3", cantidad=12.0, monto=1248000),
         ],
@@ -51,15 +51,23 @@ class _ClienteFakeGemini:
         respuesta: object | None = None,
         error: Exception | None = None,
         demora_s: float = 0.0,
+        respuestas_por_modelo: dict[str, object] | None = None,
     ) -> None:
         self._respuesta = respuesta
         self._error = error
         self._demora_s = demora_s
+        self._respuestas_por_modelo = respuestas_por_modelo or {}
         self.llamadas: list[dict] = []
         self.models = self
 
     def generate_content(self, **kwargs):
         self.llamadas.append(kwargs)
+        modelo = kwargs.get("model")
+        if modelo in self._respuestas_por_modelo:
+            evento = self._respuestas_por_modelo[modelo]
+            if isinstance(evento, Exception):
+                raise evento
+            return evento
         if self._demora_s > 0:
             time.sleep(self._demora_s)
         if self._error is not None:
@@ -93,6 +101,7 @@ class TestExtractorIA:
 
         assert resultado.datos == datos
         assert resultado.metadatos.modelo_ia == "modelo-desde-env"
+        assert resultado.metadatos.uso_respaldo is False
         assert resultado.metadatos.version_prompt == VERSION_PROMPT
         assert resultado.metadatos.tokens_entrada == 410
         assert resultado.metadatos.tokens_salida == 195
@@ -162,6 +171,78 @@ class TestExtractorIA:
         duracion = time.perf_counter() - inicio
         assert duracion < 0.8
         assert "Tiempo de espera agotado" in str(exc_info.value)
+
+    @pytest.mark.parametrize(
+        "error_principal",
+        [
+            RuntimeError("503 Service Unavailable"),
+            httpx.ReadTimeout("timed out"),
+        ],
+    )
+    def test_respaldo_se_activa_en_503_o_timeout_y_registra_modelo(
+        self,
+        error_principal: Exception,
+    ) -> None:
+        datos = _extraccion_ejemplo()
+        respuesta_ok = SimpleNamespace(
+            parsed=datos,
+            text=datos.model_dump_json(),
+            usage_metadata=SimpleNamespace(prompt_token_count=300, candidates_token_count=150),
+        )
+        cliente_fake = _ClienteFakeGemini(
+            respuestas_por_modelo={
+                "modelo-principal": error_principal,
+                "modelo-respaldo": respuesta_ok,
+            }
+        )
+        settings = Settings(
+            gemini_api_key="clave-de-prueba",
+            gemini_model="modelo-principal",
+            gemini_model_respaldo="modelo-respaldo",
+        )
+
+        resultado = extraer_documento_desde_imagen(
+            imagen_bytes=b"\x89PNG\r\n\x1a\nfalso",
+            mime_type="image/png",
+            settings=settings,
+            client=cliente_fake,
+        )
+
+        assert [c["model"] for c in cliente_fake.llamadas] == [
+            "modelo-principal",
+            "modelo-respaldo",
+        ]
+        assert resultado.metadatos.modelo_ia == "modelo-respaldo"
+        assert resultado.metadatos.uso_respaldo is True
+
+    def test_respaldo_no_se_activa_en_429(self) -> None:
+        datos = _extraccion_ejemplo()
+        respuesta_ok = SimpleNamespace(
+            parsed=datos,
+            text=datos.model_dump_json(),
+            usage_metadata=None,
+        )
+        cliente_fake = _ClienteFakeGemini(
+            respuestas_por_modelo={
+                "modelo-principal": RuntimeError("429 RESOURCE_EXHAUSTED"),
+                "modelo-respaldo": respuesta_ok,
+            }
+        )
+        settings = Settings(
+            gemini_api_key="clave-de-prueba",
+            gemini_model="modelo-principal",
+            gemini_model_respaldo="modelo-respaldo",
+        )
+
+        with pytest.raises(ErrorExtraccionIA):
+            extraer_documento_desde_imagen(
+                imagen_bytes=b"\x89PNG\r\n\x1a\nfalso",
+                mime_type="image/png",
+                settings=settings,
+                client=cliente_fake,
+            )
+
+        assert [c["model"] for c in cliente_fake.llamadas] == ["modelo-principal"]
 
 
 class TestEndpointExtraerPrueba:

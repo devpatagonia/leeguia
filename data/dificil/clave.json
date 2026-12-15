@@ -1,0 +1,341 @@
+{
+  "semilla": 20261215,
+  "conjunto": "dificil",
+  "total_documentos": 10,
+  "documentos": [
+    {
+      "archivo": "doc_051.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "desenfoque_fuerte",
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "77234560-7",
+      "razon_social_emisor": "Distribuidora Constructora Laja S.A.",
+      "folio": "88234",
+      "fecha_emision": "2026-01-13",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Pintura latex blanco tineta 5 galones",
+          "cantidad": 11.0,
+          "monto": 483450
+        }
+      ],
+      "neto": 483450,
+      "iva": 91856,
+      "total": 575306,
+      "categoria_dificil": "desenfoque_fuerte"
+    },
+    {
+      "archivo": "doc_052.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "desenfoque_fuerte",
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76543210-3",
+      "razon_social_emisor": "Maderas y Tableros Mulchen Ltda.",
+      "folio": "91205",
+      "fecha_emision": "2026-08-31",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Pintura latex blanco tineta 5 galones",
+          "cantidad": 7.0,
+          "monto": 241500
+        },
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 21.0,
+          "monto": 276150
+        },
+        {
+          "descripcion": "Ripio lavado seleccionado m3",
+          "cantidad": 3.5,
+          "monto": 104125
+        }
+      ],
+      "neto": 621775,
+      "iva": 118137,
+      "total": 739912,
+      "categoria_dificil": "desenfoque_fuerte"
+    },
+    {
+      "archivo": "doc_053.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "desenfoque_fuerte",
+        "rotacion",
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "77654321-7",
+      "razon_social_emisor": "Aceros y Perfiles Talcahuano SpA",
+      "folio": "49974",
+      "fecha_emision": "2026-06-25",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Malla Acma C-92 2,6 x 5 m",
+          "cantidad": 15.0,
+          "monto": 453750
+        }
+      ],
+      "neto": 453750,
+      "iva": 86212,
+      "total": 539962,
+      "categoria_dificil": "desenfoque_fuerte"
+    },
+    {
+      "archivo": "doc_054.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "ancho_600px",
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76345675-7",
+      "razon_social_emisor": "Cementos y Morteros del Sur Ltda.",
+      "folio": "42406",
+      "fecha_emision": "2026-07-14",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Bisagra acero pomel 3,5 pulgadas par",
+          "cantidad": 22.0,
+          "monto": 69300
+        },
+        {
+          "descripcion": "Tornillo drywall 6x1 caja 500 un",
+          "cantidad": 9.0,
+          "monto": 73800
+        },
+        {
+          "descripcion": "Fierro estriado A630 10 mm x 6 m",
+          "cantidad": 25.0,
+          "monto": 148750
+        }
+      ],
+      "neto": 291850,
+      "iva": 55452,
+      "total": 347302,
+      "categoria_dificil": "ancho_600px"
+    },
+    {
+      "archivo": "doc_055.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "ancho_600px",
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76912340-7",
+      "razon_social_emisor": "Pinturas y Terminaciones Cabrero SpA",
+      "folio": "6039",
+      "fecha_emision": "2026-01-30",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Ladrillo fiscal cocido unidad",
+          "cantidad": 25.0,
+          "monto": 10500
+        }
+      ],
+      "neto": 10500,
+      "iva": 1995,
+      "total": 12495,
+      "categoria_dificil": "ancho_600px"
+    },
+    {
+      "archivo": "doc_056.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "perspectiva_celular",
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77123450-K",
+      "razon_social_emisor": "Electricidad y Gasfiteria Nacimiento Ltda.",
+      "folio": "53904",
+      "fecha_emision": "2026-01-22",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Pino dimensionado 2x4x3,2 m",
+          "cantidad": 23.0,
+          "monto": 66700
+        },
+        {
+          "descripcion": "Perfil metalcon estructural 60x38x6 m",
+          "cantidad": 14.0,
+          "monto": 130200
+        },
+        {
+          "descripcion": "Alambre recocido N 18 rollo 5 kg",
+          "cantidad": 12.0,
+          "monto": 132600
+        }
+      ],
+      "neto": 329500,
+      "iva": 62605,
+      "total": 392105,
+      "categoria_dificil": "perspectiva_celular"
+    },
+    {
+      "archivo": "doc_057.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "perspectiva_celular",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76456780-3",
+      "razon_social_emisor": "Barraca de Fierro Coronel S.A.",
+      "folio": "38998",
+      "fecha_emision": "2026-09-08",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Alambre recocido N 18 rollo 5 kg",
+          "cantidad": 7.0,
+          "monto": 90650
+        },
+        {
+          "descripcion": "Silicona neutra transparente tubo 300 ml",
+          "cantidad": 24.0,
+          "monto": 104400
+        },
+        {
+          "descripcion": "Perfil metalcon estructural 60x38x6 m",
+          "cantidad": 31.0,
+          "monto": 248000
+        }
+      ],
+      "neto": 443050,
+      "iva": 84180,
+      "total": 527230,
+      "categoria_dificil": "perspectiva_celular"
+    },
+    {
+      "archivo": "doc_058.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "mancha_monto",
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77890125-0",
+      "razon_social_emisor": "Insumos de Obra Santa Barbara SpA",
+      "folio": "52941",
+      "fecha_emision": "2026-08-14",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Bisagra acero pomel 3,5 pulgadas par",
+          "cantidad": 24.0,
+          "monto": 62400
+        }
+      ],
+      "neto": 62400,
+      "iva": 11856,
+      "total": 74256,
+      "categoria_dificil": "mancha_sobre_monto"
+    },
+    {
+      "archivo": "doc_059.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "pliegue_monto",
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76246810-7",
+      "razon_social_emisor": "Aislaciones y Cubiertas Chiguayante Ltda.",
+      "folio": "74580",
+      "fecha_emision": "2026-07-29",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Alambre recocido N 18 rollo 5 kg",
+          "cantidad": 7.0,
+          "monto": 94850
+        },
+        {
+          "descripcion": "Pino dimensionado 2x4x3,2 m",
+          "cantidad": 7.0,
+          "monto": 23450
+        },
+        {
+          "descripcion": "Bisagra acero pomel 3,5 pulgadas par",
+          "cantidad": 1.0,
+          "monto": 2900
+        },
+        {
+          "descripcion": "Adhesivo ceramico doble accion 25 kg",
+          "cantidad": 24.0,
+          "monto": 165600
+        },
+        {
+          "descripcion": "Malla Acma C-92 2,6 x 5 m",
+          "cantidad": 3.0,
+          "monto": 113100
+        }
+      ],
+      "neto": 399900,
+      "iva": 75981,
+      "total": 475881,
+      "categoria_dificil": "pliegue_sobre_monto"
+    },
+    {
+      "archivo": "doc_060.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "total_cortado_borde",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76123456-0",
+      "razon_social_emisor": "Aridos y Maderas Quilleco Ltda.",
+      "folio": "29792",
+      "fecha_emision": "2026-04-13",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Lana mineral aislante rollo 50 mm",
+          "cantidad": 4.0,
+          "monto": 98600
+        },
+        {
+          "descripcion": "Carretilla concretera 90 L rueda maciza",
+          "cantidad": 6.0,
+          "monto": 346200
+        }
+      ],
+      "neto": 444800,
+      "iva": 84512,
+      "total": 529312,
+      "categoria_dificil": "total_cortado_borde"
+    }
+  ]
+}

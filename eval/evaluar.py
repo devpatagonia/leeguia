@@ -1,9 +1,10 @@
-"""Evaluacion del extractor de IA de LeeGuia sobre el conjunto de prueba.
+"""Evaluacion del extractor de IA de LeeGuia sobre conjuntos sinteticos.
 
-Recorre data/prueba/, ejecuta el mismo extractor del backend sobre cada imagen
-o PDF, compara los 6 campos criticos normalizados contra clave.json y guarda:
-- eval/resultados/<modelo>_<fecha>.csv (escrito incrementalmente tras cada documento)
-- eval/resultados/<modelo>_<fecha>.md
+Recorre data/prueba/ o data/dificil/, ejecuta el extractor del backend con
+reintentos y respaldo opcional, separa disponibilidad de exactitud, calcula
+latencia (media, mediana y p95) y guarda:
+- eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.csv (incremental)
+- eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.md
 """
 
 from __future__ import annotations
@@ -27,9 +28,8 @@ if str(BACKEND_DIR) not in sys.path:
 from app.config import Settings, get_settings  # noqa: E402
 from app.ia.extractor import (  # noqa: E402
     VERSION_PROMPT,
-    ErrorExtraccionIA,
-    es_error_reintentable,
-    es_error_timeout,
+    clasificar_error_reintentable,
+    extraer_con_reintentos_y_respaldo,
     extraer_documento_desde_imagen,
 )
 from app.normalizacion import (  # noqa: E402
@@ -43,11 +43,6 @@ from app.preprocesamiento import preparar_imagen_para_ia  # noqa: E402
 from app.reglas import CAMPOS_CRITICOS  # noqa: E402
 from app.schemas import ResultadoExtraccionIA  # noqa: E402
 
-_RE_RETRY_SEGUNDOS = re.compile(
-    r"retry(?:\s+in|\s*delay[^\d]*)?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*s",
-    re.IGNORECASE,
-)
-
 
 def _hora_actual() -> str:
     return datetime.now().strftime("%H:%M:%S")
@@ -59,47 +54,8 @@ def sanitizar_nombre_archivo(texto: str) -> str:
 
 
 def es_error_429(exc: BaseException) -> bool:
-    """Detecta si una excepcion (o su cadena de causas) corresponde a HTTP 429 / cuota."""
-    visitados: set[int] = set()
-    actual: BaseException | None = exc
-    while actual is not None and id(actual) not in visitados:
-        visitados.add(id(actual))
-        for attr in ("code", "status_code"):
-            if getattr(actual, attr, None) == 429:
-                return True
-        texto = str(actual).upper()
-        if "429" in texto or "RESOURCE_EXHAUSTED" in texto or "TOO MANY REQUESTS" in texto:
-            return True
-        actual = actual.__cause__ or actual.__context__
-    return False
-
-
-def _calcular_espera_reintento(
-    exc: BaseException,
-    intento_fallido: int,
-    espera_base: float,
-) -> float:
-    """Calcula espera creciente entre intentos (ej. base, 2*base, 4*base)."""
-    espera = espera_base * (2 ** (intento_fallido - 1))
-    if es_error_429(exc):
-        match = _RE_RETRY_SEGUNDOS.search(str(exc))
-        if match:
-            sugerido = float(match.group(1))
-            espera = max(espera, sugerido + 1.0)
-    return espera
-
-
-def _etiqueta_error(exc: BaseException) -> str:
-    if es_error_timeout(exc):
-        return "timeout"
-    if es_error_429(exc):
-        return "429"
-    texto = str(exc)
-    if "503" in texto:
-        return "503"
-    if "500" in texto:
-        return "500"
-    return type(exc).__name__
+    """Detecta si una excepcion corresponde a HTTP 429 / cuota."""
+    return clasificar_error_reintentable(exc) == "429"
 
 
 def extraer_con_reintentos(
@@ -112,42 +68,26 @@ def extraer_con_reintentos(
     extractor_fn: Callable[..., ResultadoExtraccionIA] = extraer_documento_desde_imagen,
     sleep_fn: Callable[[float], None] = time.sleep,
     etiqueta_doc: str = "",
+    estadisticas_out: dict[str, Any] | None = None,
 ) -> ResultadoExtraccionIA:
-    """Ejecuta el extractor y reintenta ante timeout, 429, 500 o 503 con espera creciente.
-
-    Realiza como maximo max_intentos intentos en total (por defecto 3).
-    """
-    if max_intentos < 1:
-        max_intentos = 1
-
+    """Envuelve extraer_con_reintentos_y_respaldo con logs con marca de hora."""
     prefijo = f"{etiqueta_doc} " if etiqueta_doc else ""
 
-    for intento in range(1, max_intentos + 1):
-        print(
-            f"[{_hora_actual()}] {prefijo}llamando a {modelo} (intento {intento}/{max_intentos})...",
-            flush=True,
-        )
-        try:
-            return extractor_fn(
-                imagen_bytes=imagen_bytes,
-                mime_type=mime_type,
-                settings=settings,
-                modelo_override=modelo,
-            )
-        except Exception as exc:
-            if es_error_reintentable(exc) and intento < max_intentos:
-                espera = _calcular_espera_reintento(exc, intento, espera_base_reintento)
-                motivo = _etiqueta_error(exc)
-                print(
-                    f"[{_hora_actual()}] {prefijo}fallo reintentable ({motivo}) en intento "
-                    f"{intento}/{max_intentos}. Esperando {espera:.1f} s...",
-                    flush=True,
-                )
-                sleep_fn(espera)
-                continue
-            raise
+    def _log(msg: str) -> None:
+        print(f"[{_hora_actual()}] {prefijo}{msg}", flush=True)
 
-    raise ErrorExtraccionIA(f"Se agotaron los {max_intentos} intentos de extraccion.")
+    return extraer_con_reintentos_y_respaldo(
+        imagen_bytes=imagen_bytes,
+        mime_type=mime_type,
+        settings=settings,
+        modelo_override=modelo,
+        max_intentos=max_intentos,
+        espera_base_reintento=espera_base_reintento,
+        extractor_fn=extractor_fn,
+        sleep_fn=sleep_fn,
+        log_fn=_log,
+        estadisticas_out=estadisticas_out,
+    )
 
 
 def normalizar_valor_campo(campo: str, valor: Any) -> str | int | None:
@@ -166,13 +106,34 @@ def comparar_documento(
     clave_doc: dict[str, Any],
     resultado: ResultadoExtraccionIA | None,
     error_msg: str | None = None,
+    estadisticas: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compara los campos criticos normalizados de un documento contra clave.json."""
+    stats = estadisticas or {}
+    modelo_respondio = (
+        resultado.metadatos.modelo_ia
+        if resultado is not None
+        else stats.get("modelo_respondio", "")
+    )
+    uso_respaldo = (
+        bool(resultado.metadatos.uso_respaldo)
+        if resultado is not None
+        else bool(stats.get("uso_respaldo", False))
+    )
+
     fila: dict[str, Any] = {
         "archivo": clave_doc["archivo"],
         "formato": clave_doc.get("formato", Path(clave_doc["archivo"]).suffix.lstrip(".")),
         "plantilla": clave_doc.get("plantilla", ""),
         "estado": "ok" if resultado is not None else "error",
+        "modelo_respondio": modelo_respondio,
+        "uso_respaldo": uso_respaldo,
+        "intentos": int(stats.get("intentos", 1)),
+        "necesito_reintento": bool(stats.get("necesito_reintento", False)),
+        "reintentos_503": int(stats.get("reintentos_503", 0)),
+        "reintentos_429": int(stats.get("reintentos_429", 0)),
+        "reintentos_timeout": int(stats.get("reintentos_timeout", 0)),
+        "reintentos_500": int(stats.get("reintentos_500", 0)),
         "error": error_msg or "",
         "latencia_ms": resultado.metadatos.latencia_ms if resultado is not None else None,
         "tokens_entrada": resultado.metadatos.tokens_entrada if resultado is not None else None,
@@ -205,7 +166,7 @@ def comparar_documento(
         }
 
     fila["campos_correctos"] = correctos
-    fila["todos_correctos"] = correctos == len(CAMPOS_CRITICOS)
+    fila["todos_correctos"] = (resultado is not None) and (correctos == len(CAMPOS_CRITICOS))
     return fila
 
 
@@ -221,15 +182,42 @@ def _media(valores: list[int | float]) -> float | None:
     return round(sum(valores) / len(valores), 2)
 
 
+def _percentil(valores: list[int | float], p: float) -> float | None:
+    if not valores:
+        return None
+    ordenados = sorted(float(v) for v in valores)
+    if len(ordenados) == 1:
+        return round(ordenados[0], 2)
+    pos = (p / 100.0) * (len(ordenados) - 1)
+    bajo = int(pos)
+    alto = min(bajo + 1, len(ordenados) - 1)
+    frac = pos - bajo
+    resultado = ordenados[bajo] + frac * (ordenados[alto] - ordenados[bajo])
+    return round(resultado, 2)
+
+
 def calcular_metricas(
     resultados_docs: list[dict[str, Any]],
     umbral_confianza: int = 80,
 ) -> dict[str, Any]:
-    """Calcula las metricas agregadas de exactitud, latencia, tokens y calibracion."""
+    """Calcula disponibilidad, reintentos, latencia (media/mediana/p95) y exactitud.
+
+    La exactitud por campo, exactitud global y % de documentos con todos los campos
+    criticos correctos se calculan exclusivamente sobre los documentos que respondieron.
+    """
     total_docs = len(resultados_docs)
-    docs_ok = sum(1 for d in resultados_docs if d["estado"] == "ok")
+    docs_respondieron = [d for d in resultados_docs if d["estado"] == "ok"]
+    docs_ok = len(docs_respondieron)
     docs_error = total_docs - docs_ok
-    docs_todos_ok = sum(1 for d in resultados_docs if d["todos_correctos"])
+    docs_todos_ok = sum(1 for d in docs_respondieron if d["todos_correctos"])
+    docs_respaldo = sum(1 for d in docs_respondieron if d.get("uso_respaldo"))
+
+    docs_con_reintento = sum(1 for d in resultados_docs if d.get("necesito_reintento"))
+    reintentos_503 = sum(int(d.get("reintentos_503", 0)) for d in resultados_docs)
+    reintentos_429 = sum(int(d.get("reintentos_429", 0)) for d in resultados_docs)
+    reintentos_timeout = sum(int(d.get("reintentos_timeout", 0)) for d in resultados_docs)
+    reintentos_500 = sum(int(d.get("reintentos_500", 0)) for d in resultados_docs)
+    reintentos_total = reintentos_503 + reintentos_429 + reintentos_timeout + reintentos_500
 
     por_campo: dict[str, dict[str, Any]] = {}
     total_campos_correctos = 0
@@ -243,7 +231,7 @@ def calcular_metricas(
     for campo in CAMPOS_CRITICOS:
         c_ok = 0
         c_tot = 0
-        for doc in resultados_docs:
+        for doc in docs_respondieron:
             info = doc["campos"][campo]
             c_tot += 1
             if info["correcto"]:
@@ -268,12 +256,12 @@ def calcular_metricas(
         total_campos_correctos += c_ok
         total_campos_evaluados += c_tot
 
-    latencias = [d["latencia_ms"] for d in resultados_docs if d["latencia_ms"] is not None]
-    tok_in = [d["tokens_entrada"] for d in resultados_docs if d["tokens_entrada"] is not None]
-    tok_out = [d["tokens_salida"] for d in resultados_docs if d["tokens_salida"] is not None]
+    latencias = [d["latencia_ms"] for d in docs_respondieron if d["latencia_ms"] is not None]
+    tok_in = [d["tokens_entrada"] for d in docs_respondieron if d["tokens_entrada"] is not None]
+    tok_out = [d["tokens_salida"] for d in docs_respondieron if d["tokens_salida"] is not None]
     tok_tot = [
         d["tokens_entrada"] + d["tokens_salida"]
-        for d in resultados_docs
+        for d in docs_respondieron
         if d["tokens_entrada"] is not None and d["tokens_salida"] is not None
     ]
 
@@ -281,6 +269,24 @@ def calcular_metricas(
         "total_documentos": total_docs,
         "documentos_ok": docs_ok,
         "documentos_error": docs_error,
+        "documentos_respaldo": docs_respaldo,
+        "disponibilidad": {
+            "respondieron": docs_ok,
+            "total": total_docs,
+            "porcentaje": _porcentaje(docs_ok, total_docs),
+        },
+        "documentos_con_reintento": {
+            "cantidad": docs_con_reintento,
+            "total": total_docs,
+            "porcentaje": _porcentaje(docs_con_reintento, total_docs),
+        },
+        "reintentos_por_tipo": {
+            "503": reintentos_503,
+            "429": reintentos_429,
+            "timeout": reintentos_timeout,
+            "500": reintentos_500,
+            "total": reintentos_total,
+        },
         "exactitud_por_campo": por_campo,
         "exactitud_global": {
             "correctos": total_campos_correctos,
@@ -289,10 +295,12 @@ def calcular_metricas(
         },
         "documentos_todos_correctos": {
             "correctos": docs_todos_ok,
-            "total": total_docs,
-            "porcentaje": _porcentaje(docs_todos_ok, total_docs),
+            "total": docs_ok,
+            "porcentaje": _porcentaje(docs_todos_ok, docs_ok),
         },
         "latencia_media_ms": _media(latencias),
+        "latencia_mediana_ms": _percentil(latencias, 50.0),
+        "latencia_p95_ms": _percentil(latencias, 95.0),
         "tokens_entrada_medios": _media(tok_in),
         "tokens_salida_medios": _media(tok_out),
         "tokens_totales_medios": _media(tok_tot),
@@ -316,6 +324,14 @@ def _columnas_csv() -> list[str]:
         "formato",
         "plantilla",
         "estado",
+        "modelo_respondio",
+        "uso_respaldo",
+        "intentos",
+        "necesito_reintento",
+        "reintentos_503",
+        "reintentos_429",
+        "reintentos_timeout",
+        "reintentos_500",
         "todos_correctos",
         "campos_correctos",
         "latencia_ms",
@@ -341,6 +357,14 @@ def _fila_a_dict_csv(doc: dict[str, Any]) -> dict[str, Any]:
         "formato": doc["formato"],
         "plantilla": doc["plantilla"],
         "estado": doc["estado"],
+        "modelo_respondio": doc.get("modelo_respondio", ""),
+        "uso_respaldo": doc.get("uso_respaldo", False),
+        "intentos": doc.get("intentos", 1),
+        "necesito_reintento": doc.get("necesito_reintento", False),
+        "reintentos_503": doc.get("reintentos_503", 0),
+        "reintentos_429": doc.get("reintentos_429", 0),
+        "reintentos_timeout": doc.get("reintentos_timeout", 0),
+        "reintentos_500": doc.get("reintentos_500", 0),
         "todos_correctos": doc["todos_correctos"],
         "campos_correctos": doc["campos_correctos"],
         "latencia_ms": doc["latencia_ms"] if doc["latencia_ms"] is not None else "",
@@ -394,43 +418,55 @@ def _fmt_num(valor: float | None, sufijo: str = "") -> str:
 
 def construir_resumen_markdown(
     modelo: str,
-    fecha_ejecucion: str,
+    conjunto: str,
+    fecha_hora: str,
     metricas: dict[str, Any],
     resultados_docs: list[dict[str, Any]],
     ruta_csv: Path,
+    modelo_respaldo: str = "",
 ) -> str:
     umbral = metricas["umbral_confianza"]
+    disp = metricas["disponibilidad"]
+    reint_docs = metricas["documentos_con_reintento"]
+    reint_tipo = metricas["reintentos_por_tipo"]
     glob = metricas["exactitud_global"]
     docs_all = metricas["documentos_todos_correctos"]
     conf_alta = metricas["exactitud_confianza_alta"]
     conf_baja = metricas["exactitud_confianza_baja"]
 
     lineas = [
-        f"# Evaluacion de extraccion: {modelo}",
+        f"# Evaluacion de extraccion: {modelo} ({conjunto})",
         "",
-        f"- Fecha: {fecha_ejecucion}",
-        f"- Modelo: `{modelo}`",
+        f"- Fecha y hora: {fecha_hora}",
+        f"- Conjunto: `{conjunto}`",
+        f"- Modelo principal: `{modelo}`",
+        f"- Modelo de respaldo: `{modelo_respaldo or 'no configurado'}`",
         f"- Version de prompt: `{VERSION_PROMPT}`",
-        (
-            f"- Documentos evaluados: {metricas['total_documentos']} "
-            f"(exitosos: {metricas['documentos_ok']}, fallidos: {metricas['documentos_error']})"
-        ),
         f"- Detalle CSV: `{ruta_csv.name}`",
         "",
-        "## Resumen general",
+        "## Disponibilidad y reintentos",
         "",
         "| Metrica | Resultado |",
         "| --- | --- |",
-        f"| Documentos exitosos | {metricas['documentos_ok']}/{metricas['total_documentos']} |",
-        f"| Documentos fallidos (error/timeout) | {metricas['documentos_error']}/{metricas['total_documentos']} |",
+        f"| Disponibilidad (respondieron dentro de los intentos) | {_fmt_pct(disp['porcentaje'])} ({disp['respondieron']}/{disp['total']}) |",
+        f"| Documentos fallidos (sin respuesta tras reintentos) | {metricas['documentos_error']}/{metricas['total_documentos']} |",
+        f"| Documentos resueltos con modelo de respaldo | {metricas['documentos_respaldo']} |",
+        f"| Documentos que necesitaron reintento | {reint_docs['cantidad']}/{reint_docs['total']} ({_fmt_pct(reint_docs['porcentaje'])}) |",
+        f"| Total de reintentos por 503 | {reint_tipo['503']} |",
+        f"| Total de reintentos por 429 | {reint_tipo['429']} |",
+        f"| Total de reintentos por timeout | {reint_tipo['timeout']} |",
+        f"| Total de reintentos por 500 | {reint_tipo['500']} |",
+        f"| Total de reintentos | {reint_tipo['total']} |",
+        "",
+        "## Exactitud de lectura (solo sobre documentos que respondieron)",
+        "",
+        "| Metrica | Resultado |",
+        "| --- | --- |",
+        f"| Documentos considerados para exactitud | {metricas['documentos_ok']} |",
         f"| Exactitud global (campos criticos) | {_fmt_pct(glob['porcentaje'])} ({glob['correctos']}/{glob['total']}) |",
         f"| Documentos con todos los campos criticos correctos | {_fmt_pct(docs_all['porcentaje'])} ({docs_all['correctos']}/{docs_all['total']}) |",
-        f"| Latencia media | {_fmt_num(metricas['latencia_media_ms'], ' ms')} |",
-        f"| Tokens de entrada medios | {_fmt_num(metricas['tokens_entrada_medios'])} |",
-        f"| Tokens de salida medios | {_fmt_num(metricas['tokens_salida_medios'])} |",
-        f"| Tokens totales medios | {_fmt_num(metricas['tokens_totales_medios'])} |",
         "",
-        "## Exactitud por campo critico",
+        "### Exactitud por campo critico",
         "",
         "| Campo | Correctos | Total | Exactitud |",
         "| --- | ---: | ---: | ---: |",
@@ -445,52 +481,90 @@ def construir_resumen_markdown(
     lineas.extend(
         [
             "",
-            f"## Exactitud por nivel de confianza (umbral {umbral})",
+            f"### Exactitud por nivel de confianza (umbral {umbral})",
             "",
             "| Grupo de confianza | Correctos | Total | Exactitud |",
             "| --- | ---: | ---: | ---: |",
             f"| Confianza >= {umbral} | {conf_alta['correctos']} | {conf_alta['total']} | {_fmt_pct(conf_alta['porcentaje'])} |",
             f"| Confianza < {umbral} | {conf_baja['correctos']} | {conf_baja['total']} | {_fmt_pct(conf_baja['porcentaje'])} |",
+            "",
+            "## Latencia y consumo de tokens (documentos que respondieron)",
+            "",
+            "| Metrica | Resultado |",
+            "| --- | --- |",
+            f"| Latencia media | {_fmt_num(metricas['latencia_media_ms'], ' ms')} |",
+            f"| Latencia mediana (p50) | {_fmt_num(metricas['latencia_mediana_ms'], ' ms')} |",
+            f"| Latencia p95 | {_fmt_num(metricas['latencia_p95_ms'], ' ms')} |",
+            f"| Tokens de entrada medios | {_fmt_num(metricas['tokens_entrada_medios'])} |",
+            f"| Tokens de salida medios | {_fmt_num(metricas['tokens_salida_medios'])} |",
+            f"| Tokens totales medios | {_fmt_num(metricas['tokens_totales_medios'])} |",
         ]
     )
 
-    fallos = [d for d in resultados_docs if not d["todos_correctos"]]
-    if fallos:
+    fallos_lectura = [
+        d for d in resultados_docs if d["estado"] == "ok" and not d["todos_correctos"]
+    ]
+    if fallos_lectura:
         lineas.extend(
             [
                 "",
-                "## Documentos con discrepancias o errores",
+                "## Discrepancias de lectura",
                 "",
-                "| Archivo | Estado | Campos correctos | Detalle |",
+                "| Archivo | Modelo | Campos correctos | Detalle |",
                 "| --- | --- | ---: | --- |",
             ]
         )
-        for doc in fallos:
-            if doc["estado"] == "error":
-                detalle = doc["error"].replace("|", "/").replace("\n", " ")
-            else:
-                malos = [
-                    f"{c}: esperado={doc['campos'][c]['esperado']} vs extraido={doc['campos'][c]['extraido']} (conf={doc['campos'][c]['confianza']})"
-                    for c in CAMPOS_CRITICOS
-                    if not doc["campos"][c]["correcto"]
-                ]
-                detalle = "; ".join(malos)
+        for doc in fallos_lectura:
+            malos = [
+                f"{c}: esperado={doc['campos'][c]['esperado']} vs extraido={doc['campos'][c]['extraido']} (conf={doc['campos'][c]['confianza']})"
+                for c in CAMPOS_CRITICOS
+                if not doc["campos"][c]["correcto"]
+            ]
             lineas.append(
-                f"| `{doc['archivo']}` | {doc['estado']} | {doc['campos_correctos']}/{len(CAMPOS_CRITICOS)} | {detalle} |"
+                f"| `{doc['archivo']}` | `{doc['modelo_respondio']}` | {doc['campos_correctos']}/{len(CAMPOS_CRITICOS)} | {'; '.join(malos)} |"
             )
+
+    fallos_api = [d for d in resultados_docs if d["estado"] == "error"]
+    if fallos_api:
+        lineas.extend(
+            [
+                "",
+                "## Documentos fallidos por error de API o timeout",
+                "",
+                "| Archivo | Intentos | Detalle |",
+                "| --- | ---: | --- |",
+            ]
+        )
+        for doc in fallos_api:
+            detalle = doc["error"].replace("|", "/").replace("\n", " ")
+            lineas.append(f"| `{doc['archivo']}` | {doc['intentos']} | {detalle} |")
 
     lineas.append("")
     return "\n".join(lineas)
+
+
+def _normalizar_lista_archivos(archivos: list[str] | None) -> list[str] | None:
+    if not archivos:
+        return None
+    resultado: list[str] = []
+    for item in archivos:
+        for parte in item.split(","):
+            limpio = parte.strip()
+            if limpio:
+                resultado.append(Path(limpio).name)
+    return resultado or None
 
 
 def evaluar_conjunto(
     dir_prueba: Path,
     dir_salida: Path,
     modelo: str,
+    conjunto: str = "prueba",
     pausa: float = 5.0,
     umbral_confianza: int = 80,
     max_intentos: int = 3,
     espera_base_reintento: float | None = None,
+    archivos: list[str] | None = None,
     limite: int | None = None,
     settings: Settings | None = None,
     extractor_fn: Callable[..., ResultadoExtraccionIA] = extraer_documento_desde_imagen,
@@ -506,6 +580,17 @@ def evaluar_conjunto(
 
     clave = json.loads(ruta_clave.read_text(encoding="utf-8"))
     documentos = clave.get("documentos", [])
+
+    filtro_archivos = _normalizar_lista_archivos(archivos)
+    if filtro_archivos is not None:
+        por_nombre = {d["archivo"]: d for d in documentos}
+        faltantes = [n for n in filtro_archivos if n not in por_nombre]
+        if faltantes:
+            raise ValueError(
+                f"Archivos no encontrados en {ruta_clave}: {', '.join(faltantes)}"
+            )
+        documentos = [por_nombre[n] for n in filtro_archivos]
+
     if limite is not None:
         documentos = documentos[:limite]
 
@@ -516,21 +601,25 @@ def evaluar_conjunto(
         else max(pausa * 2.0, 10.0)
     )
 
-    fecha_ejecucion = fecha_str or datetime.now().strftime("%Y-%m-%d")
-    prefijo = f"{sanitizar_nombre_archivo(modelo)}_{fecha_ejecucion}"
+    fecha_hora = fecha_str or datetime.now().strftime("%Y-%m-%d_%H%M")
+    prefijo = (
+        f"{sanitizar_nombre_archivo(modelo)}_"
+        f"{sanitizar_nombre_archivo(conjunto)}_"
+        f"{fecha_hora}"
+    )
     dir_salida.mkdir(parents=True, exist_ok=True)
     ruta_csv = dir_salida / f"{prefijo}.csv"
     ruta_md = dir_salida / f"{prefijo}.md"
 
-    # Crear el CSV desde el inicio para ir guardando cada fila apenas termina
     inicializar_csv_detalle(ruta_csv)
 
     resultados_docs: list[dict[str, Any]] = []
     total = len(documentos)
+    respaldo_info = cfg.gemini_model_respaldo.strip() or "ninguno"
     print(
-        f"[{_hora_actual()}] Iniciando evaluacion de {total} documentos con modelo "
-        f"'{modelo}' (pausa={pausa}s, timeout={cfg.gemini_timeout_s:g}s, "
-        f"max_intentos={max_intentos})...",
+        f"[{_hora_actual()}] Iniciando evaluacion de {total} documentos "
+        f"(conjunto={conjunto}, modelo={modelo}, respaldo={respaldo_info}, "
+        f"pausa={pausa}s, timeout={cfg.gemini_timeout_s:g}s, max_intentos={max_intentos})...",
         flush=True,
     )
     print(f"[{_hora_actual()}] Guardado incremental activo en: {ruta_csv}", flush=True)
@@ -539,6 +628,7 @@ def evaluar_conjunto(
         nombre_archivo = doc_clave["archivo"]
         etiqueta = f"[{idx}/{total}] {nombre_archivo}"
         ruta_archivo = dir_prueba / nombre_archivo
+        stats_doc: dict[str, Any] = {}
         try:
             contenido = ruta_archivo.read_bytes()
             imagen_bytes, mime_imagen = preparar_imagen_para_ia(
@@ -556,16 +646,27 @@ def evaluar_conjunto(
                 extractor_fn=extractor_fn,
                 sleep_fn=sleep_fn,
                 etiqueta_doc=etiqueta,
+                estadisticas_out=stats_doc,
             )
-            fila = comparar_documento(doc_clave, resultado_ia)
+            fila = comparar_documento(doc_clave, resultado_ia, estadisticas=stats_doc)
+            sufijo_respaldo = (
+                f" [respaldo: {fila['modelo_respondio']}]"
+                if fila["uso_respaldo"]
+                else ""
+            )
             print(
                 f"[{_hora_actual()}] {etiqueta} -> OK "
                 f"{fila['campos_correctos']}/{len(CAMPOS_CRITICOS)} correctos "
-                f"({fila['latencia_ms']} ms)",
+                f"({fila['latencia_ms']} ms){sufijo_respaldo}",
                 flush=True,
             )
         except Exception as exc:
-            fila = comparar_documento(doc_clave, None, error_msg=str(exc))
+            fila = comparar_documento(
+                doc_clave,
+                None,
+                error_msg=str(exc),
+                estadisticas=stats_doc,
+            )
             print(
                 f"[{_hora_actual()}] {etiqueta} -> ERROR: {exc}",
                 flush=True,
@@ -581,16 +682,21 @@ def evaluar_conjunto(
 
     resumen_md = construir_resumen_markdown(
         modelo=modelo,
-        fecha_ejecucion=fecha_ejecucion,
+        conjunto=conjunto,
+        fecha_hora=fecha_hora,
         metricas=metricas,
         resultados_docs=resultados_docs,
         ruta_csv=ruta_csv,
+        modelo_respaldo=cfg.gemini_model_respaldo.strip(),
     )
     ruta_md.write_text(resumen_md, encoding="utf-8")
 
     print(
-        f"[{_hora_actual()}] Evaluacion finalizada: {metricas['documentos_ok']}/{metricas['total_documentos']} "
-        f"exitosos, {metricas['documentos_error']} fallidos.",
+        f"[{_hora_actual()}] Evaluacion finalizada: disponibilidad "
+        f"{_fmt_pct(metricas['disponibilidad']['porcentaje'])} "
+        f"({metricas['documentos_ok']}/{metricas['total_documentos']}), "
+        f"exactitud global sobre respondidos "
+        f"{_fmt_pct(metricas['exactitud_global']['porcentaje'])}.",
         flush=True,
     )
 
@@ -599,7 +705,20 @@ def evaluar_conjunto(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Evalua el extractor de LeeGuia sobre data/prueba/ contra clave.json."
+        description="Evalua el extractor de LeeGuia sobre data/prueba/ o data/dificil/."
+    )
+    parser.add_argument(
+        "--conjunto",
+        type=str,
+        choices=("prueba", "dificil"),
+        default="prueba",
+        help="Conjunto a evaluar: prueba o dificil (por defecto: prueba).",
+    )
+    parser.add_argument(
+        "--archivos",
+        nargs="+",
+        default=None,
+        help="Lista opcional de nombres de archivo a evaluar (ej. doc_024.pdf doc_031.jpg).",
     )
     parser.add_argument(
         "--modelo",
@@ -614,6 +733,12 @@ def main() -> None:
         help="Pausa en segundos entre llamadas a la API (por defecto: 5).",
     )
     parser.add_argument(
+        "--max-intentos",
+        type=int,
+        default=3,
+        help="Maximo de intentos por documento en el modelo principal (por defecto: 3).",
+    )
+    parser.add_argument(
         "--timeout",
         type=float,
         default=None,
@@ -622,8 +747,8 @@ def main() -> None:
     parser.add_argument(
         "--dir-prueba",
         type=Path,
-        default=ROOT_DIR / "data" / "prueba",
-        help="Directorio con los documentos de prueba y clave.json.",
+        default=None,
+        help="Directorio personalizado con documentos y clave.json (opcional; por defecto usa data/<conjunto>).",
     )
     parser.add_argument(
         "--dir-salida",
@@ -635,9 +760,12 @@ def main() -> None:
         "--limite",
         type=int,
         default=None,
-        help="Opcional: limita la cantidad de documentos a evaluar (util para pruebas rapidas).",
+        help="Opcional: limita la cantidad de documentos a evaluar.",
     )
     args = parser.parse_args()
+
+    if args.max_intentos < 1:
+        raise SystemExit("Error: --max-intentos debe ser al menos 1.")
 
     settings = get_settings()
     if args.timeout is not None:
@@ -655,12 +783,17 @@ def main() -> None:
             "Error: debes configurar GEMINI_API_KEY en .env antes de correr la evaluacion."
         )
 
+    dir_objetivo = args.dir_prueba or (ROOT_DIR / "data" / args.conjunto)
+
     metricas, ruta_csv, ruta_md = evaluar_conjunto(
-        dir_prueba=args.dir_prueba,
+        dir_prueba=dir_objetivo,
         dir_salida=args.dir_salida,
         modelo=modelo,
+        conjunto=args.conjunto,
         pausa=args.pausa,
         umbral_confianza=settings.umbral_confianza,
+        max_intentos=args.max_intentos,
+        archivos=args.archivos,
         limite=args.limite,
         settings=settings,
     )
@@ -668,8 +801,10 @@ def main() -> None:
     print("")
     print(ruta_md.read_text(encoding="utf-8"))
     print(
-        f"Resumen final: {metricas['documentos_ok']} exitosos, "
-        f"{metricas['documentos_error']} fallidos de {metricas['total_documentos']} documentos."
+        f"Resumen final: disponibilidad {_fmt_pct(metricas['disponibilidad']['porcentaje'])} "
+        f"({metricas['documentos_ok']}/{metricas['total_documentos']}), "
+        f"fallidos: {metricas['documentos_error']}, "
+        f"exactitud global (respondidos): {_fmt_pct(metricas['exactitud_global']['porcentaje'])}."
     )
     print(f"Archivos generados:\n- {ruta_csv}\n- {ruta_md}")
 

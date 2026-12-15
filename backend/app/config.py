@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://leeguia:leeguia_dev@localhost:5433/leeguia"
     gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = ""
+    gemini_model_respaldo: str = ""
     gemini_timeout_s: float = Field(default=30.0, gt=0)
     api_host: str = "0.0.0.0"
     api_port: int = 8001

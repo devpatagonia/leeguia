@@ -111,6 +111,7 @@ class MetadatosExtraccion(BaseModel):
     latencia_ms: int
     tokens_entrada: int | None = None
     tokens_salida: int | None = None
+    uso_respaldo: bool = False
 
 
 class ResultadoExtraccionIA(BaseModel):

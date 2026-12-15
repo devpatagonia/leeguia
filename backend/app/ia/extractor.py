@@ -1,6 +1,8 @@
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -53,6 +55,11 @@ Campos a extraer:
 - No inventes valores: si un campo no aparece o es ilegible, devuelve valor null y confianza baja.
 """
 
+_RE_RETRY_SEGUNDOS = re.compile(
+    r"retry(?:\s+in|\s*delay[^\d]*)?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*s",
+    re.IGNORECASE,
+)
+
 
 class ErrorExtraccionIA(Exception):
     """Error controlado cuando falla la extraccion con el modelo de IA."""
@@ -89,38 +96,48 @@ def es_error_timeout(exc: BaseException) -> bool:
     return False
 
 
-def es_error_reintentable(exc: BaseException) -> bool:
-    """Indica si el error es transitorio y reintentable: timeout, 429, 500 o 503."""
+def clasificar_error_reintentable(exc: BaseException) -> str | None:
+    """Clasifica un error reintentable como 'timeout', '429', '503' o '500', o None."""
     if isinstance(exc, ErrorConfiguracionIA):
-        return False
+        return None
     if es_error_timeout(exc):
-        return True
+        return "timeout"
 
     visitados: set[int] = set()
     actual: BaseException | None = exc
     while actual is not None and id(actual) not in visitados:
         visitados.add(id(actual))
         for attr in ("code", "status_code"):
-            if getattr(actual, attr, None) in (429, 500, 503, 504):
-                return True
+            codigo = getattr(actual, attr, None)
+            if codigo == 429:
+                return "429"
+            if codigo == 503:
+                return "503"
+            if codigo == 500:
+                return "500"
+            if codigo in (408, 504):
+                return "timeout"
+
         texto = str(actual).upper()
-        if any(
-            token in texto
-            for token in (
-                "429",
-                "RESOURCE_EXHAUSTED",
-                "TOO MANY REQUESTS",
-                "500",
-                "INTERNAL SERVER ERROR",
-                "503",
-                "SERVICE UNAVAILABLE",
-                "UNAVAILABLE",
-                "504",
-            )
-        ):
-            return True
+        if "429" in texto or "RESOURCE_EXHAUSTED" in texto or "TOO MANY REQUESTS" in texto:
+            return "429"
+        if "503" in texto or "SERVICE UNAVAILABLE" in texto or "UNAVAILABLE" in texto:
+            return "503"
+        if "500" in texto or "INTERNAL SERVER ERROR" in texto:
+            return "500"
         actual = actual.__cause__ or actual.__context__
-    return False
+    return None
+
+
+def es_error_reintentable(exc: BaseException) -> bool:
+    """Indica si el error es transitorio y reintentable: timeout, 429, 500 o 503."""
+    return clasificar_error_reintentable(exc) is not None
+
+
+def es_error_503_o_timeout(exc: BaseException) -> bool:
+    """Indica si el error habilita un intento unico con GEMINI_MODEL_RESPALDO."""
+    tipo = clasificar_error_reintentable(exc)
+    return tipo in ("503", "timeout")
 
 
 def _crear_cliente_gemini(api_key: str, timeout_s: float) -> genai.Client:
@@ -145,38 +162,15 @@ def _llamar_con_limite_tiempo(
         executor.shutdown(wait=False, cancel_futures=True)
 
 
-def extraer_documento_desde_imagen(
+def _ejecutar_una_llamada(
     imagen_bytes: bytes,
     mime_type: str,
-    settings: Settings | None = None,
+    modelo: str,
+    timeout_efectivo: float,
+    cfg: Settings,
     client: Any | None = None,
-    modelo_override: str | None = None,
-    timeout_s: float | None = None,
+    uso_respaldo: bool = False,
 ) -> ResultadoExtraccionIA:
-    """Preprocesa la imagen o PDF, llama a Gemini con timeout y response_schema, y normaliza."""
-    if not imagen_bytes:
-        raise ErrorExtraccionIA("El archivo recibido esta vacio.")
-
-    if mime_type == MIME_TYPE_PDF or imagen_bytes.startswith(b"%PDF"):
-        try:
-            imagen_bytes, mime_type = preparar_imagen_para_ia(
-                imagen_bytes,
-                MIME_TYPE_PDF,
-            )
-        except ErrorPreprocesamiento as exc:
-            raise ErrorExtraccionIA(str(exc)) from exc
-
-    cfg = settings or get_settings()
-    modelo = (modelo_override if modelo_override is not None else cfg.gemini_model).strip()
-    if not modelo:
-        raise ErrorConfiguracionIA(
-            "La variable de entorno GEMINI_MODEL no esta configurada."
-        )
-
-    timeout_efectivo = float(timeout_s if timeout_s is not None else cfg.gemini_timeout_s)
-    if timeout_efectivo <= 0:
-        raise ErrorConfiguracionIA("GEMINI_TIMEOUT_S debe ser mayor a cero.")
-
     cliente_propio = False
     if client is None:
         api_key = cfg.gemini_api_key.get_secret_value().strip()
@@ -201,7 +195,6 @@ def extraer_documento_desde_imagen(
             ),
         )
 
-    # Si creamos el cliente real, httpx corta a timeout_efectivo y el limite duro actua como red de seguridad
     limite_duro_s = timeout_efectivo + 2.0 if cliente_propio else timeout_efectivo
 
     inicio = time.perf_counter()
@@ -248,9 +241,221 @@ def extraer_documento_desde_imagen(
         latencia_ms=latencia_ms,
         tokens_entrada=tokens_entrada,
         tokens_salida=tokens_salida,
+        uso_respaldo=uso_respaldo,
     )
 
     return ResultadoExtraccionIA(datos=datos, metadatos=metadatos)
+
+
+def extraer_documento_desde_imagen(
+    imagen_bytes: bytes,
+    mime_type: str,
+    settings: Settings | None = None,
+    client: Any | None = None,
+    modelo_override: str | None = None,
+    timeout_s: float | None = None,
+    permitir_respaldo: bool = True,
+) -> ResultadoExtraccionIA:
+    """Preprocesa la imagen o PDF, llama a Gemini con timeout y response_schema, y normaliza.
+
+    Si falla por 503 o timeout y GEMINI_MODEL_RESPALDO esta configurado (y permitir_respaldo=True),
+    intenta una vez con el modelo de respaldo y registra que modelo respondio finalmente.
+    """
+    if not imagen_bytes:
+        raise ErrorExtraccionIA("El archivo recibido esta vacio.")
+
+    if mime_type == MIME_TYPE_PDF or imagen_bytes.startswith(b"%PDF"):
+        try:
+            imagen_bytes, mime_type = preparar_imagen_para_ia(
+                imagen_bytes,
+                MIME_TYPE_PDF,
+            )
+        except ErrorPreprocesamiento as exc:
+            raise ErrorExtraccionIA(str(exc)) from exc
+
+    cfg = settings or get_settings()
+    modelo = (modelo_override if modelo_override is not None else cfg.gemini_model).strip()
+    if not modelo:
+        raise ErrorConfiguracionIA(
+            "La variable de entorno GEMINI_MODEL no esta configurada."
+        )
+
+    timeout_efectivo = float(timeout_s if timeout_s is not None else cfg.gemini_timeout_s)
+    if timeout_efectivo <= 0:
+        raise ErrorConfiguracionIA("GEMINI_TIMEOUT_S debe ser mayor a cero.")
+
+    try:
+        return _ejecutar_una_llamada(
+            imagen_bytes=imagen_bytes,
+            mime_type=mime_type,
+            modelo=modelo,
+            timeout_efectivo=timeout_efectivo,
+            cfg=cfg,
+            client=client,
+            uso_respaldo=False,
+        )
+    except Exception as exc:
+        modelo_respaldo = cfg.gemini_model_respaldo.strip()
+        if (
+            permitir_respaldo
+            and modelo_respaldo
+            and modelo_respaldo != modelo
+            and es_error_503_o_timeout(exc)
+        ):
+            logger.warning(
+                "Modelo principal '%s' fallo por %s; intentando una vez con respaldo '%s'.",
+                modelo,
+                clasificar_error_reintentable(exc),
+                modelo_respaldo,
+            )
+            return _ejecutar_una_llamada(
+                imagen_bytes=imagen_bytes,
+                mime_type=mime_type,
+                modelo=modelo_respaldo,
+                timeout_efectivo=timeout_efectivo,
+                cfg=cfg,
+                client=client,
+                uso_respaldo=True,
+            )
+        raise
+
+
+def calcular_espera_reintento(
+    exc: BaseException,
+    intento_fallido: int,
+    espera_base: float,
+) -> float:
+    """Calcula espera creciente entre intentos (base, 2*base, 4*base)."""
+    espera = espera_base * (2 ** (intento_fallido - 1))
+    if clasificar_error_reintentable(exc) == "429":
+        match = _RE_RETRY_SEGUNDOS.search(str(exc))
+        if match:
+            sugerido = float(match.group(1))
+            espera = max(espera, sugerido + 1.0)
+    return espera
+
+
+def extraer_con_reintentos_y_respaldo(
+    imagen_bytes: bytes,
+    mime_type: str,
+    settings: Settings | None = None,
+    modelo_override: str | None = None,
+    max_intentos: int = 3,
+    espera_base_reintento: float = 10.0,
+    extractor_fn: Callable[..., ResultadoExtraccionIA] = extraer_documento_desde_imagen,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    log_fn: Callable[[str], None] | None = None,
+    estadisticas_out: dict[str, Any] | None = None,
+) -> ResultadoExtraccionIA:
+    """Reintenta el modelo principal ante timeout/429/500/503 hasta max_intentos veces.
+
+    Si el modelo principal agota los intentos por 503 o timeout y GEMINI_MODEL_RESPALDO
+    esta configurado, realiza un intento adicional con el modelo de respaldo.
+    """
+    cfg = settings or get_settings()
+    modelo_principal = (
+        modelo_override if modelo_override is not None else cfg.gemini_model
+    ).strip()
+    modelo_respaldo = cfg.gemini_model_respaldo.strip()
+
+    if max_intentos < 1:
+        max_intentos = 1
+
+    stats: dict[str, Any] = (
+        estadisticas_out if estadisticas_out is not None else {}
+    )
+    stats.clear()
+    stats.update(
+        {
+            "intentos": 0,
+            "necesito_reintento": False,
+            "reintentos_503": 0,
+            "reintentos_429": 0,
+            "reintentos_timeout": 0,
+            "reintentos_500": 0,
+            "uso_respaldo": False,
+            "modelo_respondio": "",
+        }
+    )
+
+    ultimo_error: Exception | None = None
+
+    for intento in range(1, max_intentos + 1):
+        stats["intentos"] += 1
+        if log_fn is not None:
+            log_fn(
+                f"llamando a {modelo_principal} (intento {intento}/{max_intentos})..."
+            )
+        try:
+            kwargs: dict[str, Any] = {
+                "imagen_bytes": imagen_bytes,
+                "mime_type": mime_type,
+                "settings": cfg,
+                "modelo_override": modelo_principal,
+            }
+            if extractor_fn is extraer_documento_desde_imagen:
+                kwargs["permitir_respaldo"] = False
+            resultado = extractor_fn(**kwargs)
+            stats["modelo_respondio"] = resultado.metadatos.modelo_ia
+            stats["uso_respaldo"] = bool(resultado.metadatos.uso_respaldo)
+            return resultado
+        except Exception as exc:
+            ultimo_error = exc
+            tipo_error = clasificar_error_reintentable(exc)
+            if tipo_error is not None and intento < max_intentos:
+                stats["necesito_reintento"] = True
+                clave_contador = f"reintentos_{tipo_error}"
+                if clave_contador in stats:
+                    stats[clave_contador] += 1
+                espera = calcular_espera_reintento(exc, intento, espera_base_reintento)
+                if log_fn is not None:
+                    log_fn(
+                        f"fallo reintentable ({tipo_error}) en intento "
+                        f"{intento}/{max_intentos}. Esperando {espera:.1f} s..."
+                    )
+                sleep_fn(espera)
+                continue
+            break
+
+    assert ultimo_error is not None
+
+    if (
+        modelo_respaldo
+        and modelo_respaldo != modelo_principal
+        and es_error_503_o_timeout(ultimo_error)
+    ):
+        tipo_final = clasificar_error_reintentable(ultimo_error)
+        stats["necesito_reintento"] = True
+        if log_fn is not None:
+            log_fn(
+                f"modelo principal agoto {max_intentos} intentos por {tipo_final}; "
+                f"intentando una vez con respaldo {modelo_respaldo}..."
+            )
+        stats["intentos"] += 1
+        kwargs_respaldo: dict[str, Any] = {
+            "imagen_bytes": imagen_bytes,
+            "mime_type": mime_type,
+            "settings": cfg,
+            "modelo_override": modelo_respaldo,
+        }
+        if extractor_fn is extraer_documento_desde_imagen:
+            kwargs_respaldo["permitir_respaldo"] = False
+        resultado_respaldo = extractor_fn(**kwargs_respaldo)
+        resultado_respaldo = resultado_respaldo.model_copy(
+            update={
+                "metadatos": resultado_respaldo.metadatos.model_copy(
+                    update={
+                        "modelo_ia": modelo_respaldo,
+                        "uso_respaldo": True,
+                    }
+                )
+            }
+        )
+        stats["modelo_respondio"] = modelo_respaldo
+        stats["uso_respaldo"] = True
+        return resultado_respaldo
+
+    raise ultimo_error
 
 
 def _normalizar_montos_payload(payload: Any) -> Any:
