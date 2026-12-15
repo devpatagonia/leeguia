@@ -4,6 +4,7 @@ import type {
   ListaDocumentosResponse,
   LoginResponse,
   MetricasResponse,
+  MotivoCorreccion,
   Usuario,
 } from "./types";
 
@@ -41,6 +42,8 @@ export function importarXmlApi(archivo: File): Promise<DocumentoDetalle> {
   });
 }
 
+export const ESTADOS_PENDIENTES_REVISION = "por_revisar,listo";
+
 export interface FiltrosDocumentos {
   q?: string;
   estado?: string;
@@ -68,15 +71,22 @@ export function obtenerDocumentoApi(id: number): Promise<DocumentoDetalle> {
   return apiFetch<DocumentoDetalle>(`/documentos/${id}`);
 }
 
+export function registrarAperturaDocumentoApi(id: number): Promise<DocumentoDetalle> {
+  return apiFetch<DocumentoDetalle>(`/documentos/${id}/abrir`, {
+    method: "POST",
+  });
+}
+
 export function corregirCampoApi(
   documentoId: number,
   nombreCampo: string,
-  valor: string | number | null
+  valor: string | number | null,
+  motivo?: MotivoCorreccion
 ): Promise<DocumentoDetalle> {
   return apiFetch<DocumentoDetalle>(`/documentos/${documentoId}/campos/${nombreCampo}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ valor }),
+    body: JSON.stringify(motivo ? { valor, motivo } : { valor }),
   });
 }
 
@@ -108,6 +118,17 @@ export function pedirNuevaFotoApi(
   motivo?: string
 ): Promise<DocumentoDetalle> {
   return apiFetch<DocumentoDetalle>(`/documentos/${documentoId}/pedir-nueva-foto`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(motivo ? { motivo } : {}),
+  });
+}
+
+export function rechazarDocumentoApi(
+  documentoId: number,
+  motivo?: string
+): Promise<DocumentoDetalle> {
+  return apiFetch<DocumentoDetalle>(`/documentos/${documentoId}/rechazar`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(motivo ? { motivo } : {}),

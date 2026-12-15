@@ -152,6 +152,14 @@ export function HistorialPage() {
         </span>
       );
     }
+    if (doc.estado === "rechazado") {
+      return (
+        <span className="cola-estado" style={{ color: "var(--coral)" }}>
+          <span className="estado-rombo" style={{ backgroundColor: "var(--coral)" }} />
+          <span>Rechazada</span>
+        </span>
+      );
+    }
     if (doc.estado === "requiere_nueva_foto") {
       return (
         <span className="cola-estado" style={{ color: "var(--coral)" }}>
@@ -249,6 +257,7 @@ export function HistorialPage() {
             <option value="validado">Confirmados</option>
             <option value="por_revisar">Por revisar</option>
             <option value="listo">Listos</option>
+            <option value="rechazado">Rechazados</option>
             <option value="requiere_nueva_foto">Requiere nueva foto</option>
             <option value="descartado">Descartados</option>
             <option value="error">Con error</option>
@@ -437,6 +446,15 @@ export function HistorialPage() {
               </div>
             )}
 
+            {detalle.estado === "rechazado" && (
+              <div className="alerta alerta-coral" style={{ fontSize: 12.5 }}>
+                <span>
+                  <strong>Documento rechazado:</strong>{" "}
+                  {detalle.mensaje_error || "Error del proveedor."}
+                </span>
+              </div>
+            )}
+
             {detalle.estado === "descartado" && (
               <div className="alerta alerta-ambar" style={{ fontSize: 12.5 }}>
                 <span>Documento descartado.</span>
@@ -501,7 +519,10 @@ export function HistorialPage() {
                       </span>
                     </div>
                     <div style={{ fontSize: 12, color: "var(--texto-apagado)", marginTop: 2 }}>
-                      {corr.usuario_nombre || "Usuaria"}, {formatHora(corr.creado_en)}
+                      {corr.usuario_nombre || "Usuaria"}, {formatHora(corr.creado_en)} ·{" "}
+                      {corr.motivo === "error_documento"
+                        ? "Error del documento"
+                        : "Lectura de IA"}
                     </div>
                   </div>
                 ))

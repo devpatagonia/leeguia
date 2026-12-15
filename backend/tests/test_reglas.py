@@ -225,3 +225,27 @@ class TestEvaluacionCompletaDocumento:
         assert resumen.advertencias[0].regla == "suma_items_igual_neto"
         assert resumen.advertencias[0].valor_sugerido == 1200000
         assert resumen.estado_sugerido == "listo"
+
+    def test_mensajes_en_espanol_con_tildes_separador_miles_y_distincion_rut(self) -> None:
+        r_emisor_ok = validar_rut("12345670-K", campo="rut_emisor")
+        assert "RUT emisor" in r_emisor_ok.mensaje
+        assert "válido según módulo 11" in r_emisor_ok.mensaje
+
+        r_receptor_err = validar_rut("76543210-K", campo="rut_receptor")
+        assert "RUT receptor" in r_receptor_err.mensaje
+        assert "Dígito verificador inválido" in r_receptor_err.mensaje
+        assert "76.543.210-3" in r_receptor_err.mensaje
+
+        r_iva_err = validar_iva(neto=1248000, iva=200000)
+        assert "1.248.000" in r_iva_err.mensaje
+        assert "200.000" in r_iva_err.mensaje
+        assert "237.120" in r_iva_err.mensaje
+
+        r_total_err = validar_total(neto=1248000, iva=237120, total=1465120)
+        assert "1.248.000" in r_total_err.mensaje
+        assert "237.120" in r_total_err.mensaje
+        assert "1.485.120" in r_total_err.mensaje
+        assert "total leído es 1.465.120" in r_total_err.mensaje
+
+        r_total_ok = validar_total(neto=1248000, iva=237120, total=1485120)
+        assert "Neto más IVA" in r_total_ok.mensaje

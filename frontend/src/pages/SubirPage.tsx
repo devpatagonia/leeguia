@@ -9,6 +9,7 @@ import {
 } from "../api/endpoints";
 import type { DocumentoDetalle, DocumentoResumen } from "../api/types";
 import {
+  IconoCheckVerde,
   IconoDocumentoSubir,
   IconoEncuadre,
   IconoLuz,
@@ -35,10 +36,12 @@ export function SubirPage() {
   const queryClient = useQueryClient();
 
   const inputArchivoRef = useRef<HTMLInputElement>(null);
+  const inputPdfRef = useRef<HTMLInputElement>(null);
   const inputCamaraRef = useRef<HTMLInputElement>(null);
   const inputXmlRef = useRef<HTMLInputElement>(null);
 
   const [arrastrando, setArrastrando] = useState(false);
+  const [tipoMovil, setTipoMovil] = useState<"guia" | "factura">("guia");
   const [subidasActivas, setSubidasActivas] = useState<SubidaEnCurso[]>([]);
   const [ultimoDocumento, setUltimoDocumento] = useState<DocumentoDetalle | null>(null);
   const [avisoError, setAvisoError] = useState<string | null>(null);
@@ -150,6 +153,14 @@ export function SubirPage() {
         </span>
       );
     }
+    if (doc.estado === "rechazado") {
+      return (
+        <span className="cola-estado" style={{ color: "var(--coral)" }}>
+          <span className="estado-rombo" style={{ backgroundColor: "var(--coral)" }} />
+          <span>Rechazada</span>
+        </span>
+      );
+    }
     if (doc.estado === "requiere_nueva_foto") {
       return (
         <span className="cola-estado" style={{ color: "var(--coral)" }}>
@@ -199,9 +210,144 @@ export function SubirPage() {
     );
   }
 
+  const haySubidaEnCurso = subidasActivas.some((s) => s.estado === "leyendo");
+
   return (
     <div className="subir-layout">
-      <section className="subir-mesa">
+      {/* Vista movil fiel a docs/mockups/07-movil.png */}
+      <section className="movil-solo movil-captura">
+        <div className="movil-selector" role="tablist" aria-label="Tipo de documento">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tipoMovil === "guia"}
+            className={`movil-selector-btn${tipoMovil === "guia" ? " activo" : ""}`}
+            onClick={() => setTipoMovil("guia")}
+          >
+            Guía
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tipoMovil === "factura"}
+            className={`movil-selector-btn${tipoMovil === "factura" ? " activo" : ""}`}
+            onClick={() => setTipoMovil("factura")}
+          >
+            Factura
+          </button>
+        </div>
+
+        {avisoError && (
+          <div className="alerta alerta-coral" style={{ width: "100%" }} role="alert">
+            <span>{avisoError}</span>
+            <button
+              type="button"
+              className="btn btn-contorno btn-sm"
+              onClick={() => setAvisoError(null)}
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        {ultimoDocumento && ultimoDocumento.estado !== "error" && (
+          <div className="alerta alerta-verde" style={{ width: "100%", flexWrap: "wrap" }}>
+            <span>
+              Leído:{" "}
+              <strong>
+                {tituloDocumentoCorto(
+                  ultimoDocumento.campos.find((c) => c.nombre === "tipo_documento")?.valor_efectivo,
+                  ultimoDocumento.campos.find((c) => c.nombre === "folio")?.valor_efectivo,
+                  ultimoDocumento.id
+                )}
+              </strong>
+            </span>
+            <button
+              type="button"
+              className="btn btn-primario btn-sm"
+              onClick={() => navigate(`/documentos/${ultimoDocumento.id}`)}
+            >
+              Abrir lectura
+            </button>
+          </div>
+        )}
+
+        <div
+          className="movil-visor-camara"
+          role="button"
+          tabIndex={0}
+          aria-label="Abrir cámara para fotografiar documento"
+          onClick={() => inputCamaraRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              inputCamaraRef.current?.click();
+            }
+          }}
+        >
+          <span className="esquina esquina-tl" />
+          <span className="esquina esquina-tr" />
+          <span className="esquina esquina-bl" />
+          <span className="esquina esquina-br" />
+
+          <div className="movil-visor-centro">
+            {haySubidaEnCurso ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--texto-principal)" }}>
+                <span className="spinner" />
+                <span>Leyendo el documento...</span>
+              </div>
+            ) : (
+              <>
+                <IconoDocumentoSubir size={40} />
+                <div className="movil-visor-texto">
+                  {tipoMovil === "factura"
+                    ? "Fotografía la factura completa"
+                    : "Fotografía la guía al recibir la carga"}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="movil-tip-pill">
+            <IconoCheckVerde size={16} />
+            <span>
+              {tipoMovil === "factura"
+                ? "Factura completa, buena luz y celular paralelo."
+                : "Guía completa, buena luz y celular paralelo."}
+            </span>
+          </div>
+        </div>
+
+        <div className="movil-controles-captura">
+          <button
+            type="button"
+            className="movil-btn-shutter"
+            aria-label="Tomar foto con la cámara"
+            onClick={() => inputCamaraRef.current?.click()}
+          >
+            <span className="movil-btn-shutter-interno" />
+          </button>
+
+          <div className="movil-links-inf">
+            <button
+              type="button"
+              className="movil-link-btn"
+              onClick={() => inputPdfRef.current?.click()}
+            >
+              Subir PDF
+            </button>
+            <button
+              type="button"
+              className="movil-link-btn"
+              onClick={() => inputXmlRef.current?.click()}
+            >
+              Tengo el XML
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Vista escritorio */}
+      <section className="desktop-solo subir-mesa">
         {avisoError && (
           <div className="alerta alerta-coral" style={{ maxWidth: 560, width: "100%" }} role="alert">
             <span>{avisoError}</span>
@@ -282,30 +428,6 @@ export function SubirPage() {
           </div>
 
           <div className="dropzone-nota">JPG, PNG, WEBP o PDF de una página, hasta 15 MB</div>
-
-          <input
-            ref={inputArchivoRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,application/pdf"
-            multiple
-            hidden
-            onChange={(e) => {
-              manejarSeleccionArchivos(e.target.files, false);
-              e.target.value = "";
-            }}
-          />
-
-          <input
-            ref={inputCamaraRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            hidden
-            onChange={(e) => {
-              manejarSeleccionArchivos(e.target.files, false);
-              e.target.value = "";
-            }}
-          />
         </div>
 
         <div className="consejos-grid">
@@ -337,28 +459,30 @@ export function SubirPage() {
           {subidasActivas.map((item) => (
             <div key={item.tempId} className="cola-item" style={{ cursor: "default" }}>
               <div className="cola-thumb">{item.esXml ? "XML" : "IMG"}</div>
-              <div className="cola-info">
-                <div className="cola-titulo">{item.nombreArchivo}</div>
-                <div className="cola-sub">
-                  {item.estado === "leyendo"
-                    ? "Leyendo el documento..."
-                    : item.mensajeError || "Error al subir"}
+              <div className="cola-cuerpo">
+                <div className="cola-info">
+                  <div className="cola-titulo">{item.nombreArchivo}</div>
+                  <div className="cola-sub">
+                    {item.estado === "leyendo"
+                      ? "Leyendo el documento..."
+                      : item.mensajeError || "Error al subir"}
+                  </div>
                 </div>
+                {item.estado === "leyendo" ? (
+                  <span className="cola-estado">
+                    <span className="spinner" />
+                    <span>Leyendo</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-contorno btn-sm"
+                    onClick={() => reintentarSubida(item)}
+                  >
+                    Reintentar
+                  </button>
+                )}
               </div>
-              {item.estado === "leyendo" ? (
-                <span className="cola-estado">
-                  <span className="spinner" />
-                  <span>Leyendo</span>
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-contorno btn-sm"
-                  onClick={() => reintentarSubida(item)}
-                >
-                  Reintentar
-                </button>
-              )}
             </div>
           ))}
 
@@ -390,26 +514,28 @@ export function SubirPage() {
               <div className="cola-thumb">
                 {doc.origen === "xml" ? "XML" : doc.origen === "pdf" ? "PDF" : "JPG"}
               </div>
-              <div className="cola-info">
-                <div className="cola-titulo">
-                  {tituloDocumentoCorto(doc.tipo_documento, doc.folio, doc.id)}
-                </div>
-                <div className="cola-sub">
-                  {doc.razon_social_emisor ||
-                    (doc.estado === "error" ? "Fallo al leer el documento" : "Sin emisor")}
-                </div>
-                {doc.duplicado_info && doc.estado !== "descartado" && (
-                  <div className="cola-sub" style={{ color: "var(--ambar)", marginTop: 2 }}>
-                    {mensajeDuplicado(doc.duplicado_info)}
+              <div className="cola-cuerpo">
+                <div className="cola-info">
+                  <div className="cola-titulo">
+                    {tituloDocumentoCorto(doc.tipo_documento, doc.folio, doc.id)}
                   </div>
-                )}
+                  <div className="cola-sub">
+                    {doc.razon_social_emisor ||
+                      (doc.estado === "error" ? "Fallo al leer el documento" : "Sin emisor")}
+                  </div>
+                  {doc.duplicado_info && doc.estado !== "descartado" && (
+                    <div className="cola-sub" style={{ color: "var(--ambar)", marginTop: 2 }}>
+                      {mensajeDuplicado(doc.duplicado_info)}
+                    </div>
+                  )}
+                </div>
+                {renderEstadoCola(doc)}
               </div>
-              {renderEstadoCola(doc)}
             </div>
           ))}
         </div>
 
-        <div className="xml-card">
+        <div className="xml-card desktop-solo">
           <h3>¿El documento trae XML?</h3>
           <p>Impórtalo directamente. Se lee sin IA y no necesita revisión.</p>
           <button
@@ -419,18 +545,55 @@ export function SubirPage() {
           >
             Importar XML
           </button>
-          <input
-            ref={inputXmlRef}
-            type="file"
-            accept=".xml,application/xml,text/xml"
-            hidden
-            onChange={(e) => {
-              manejarSeleccionArchivos(e.target.files, true);
-              e.target.value = "";
-            }}
-          />
         </div>
       </aside>
+
+      {/* Inputs compartidos para escritorio y movil */}
+      <input
+        ref={inputArchivoRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,application/pdf"
+        multiple
+        hidden
+        onChange={(e) => {
+          manejarSeleccionArchivos(e.target.files, false);
+          e.target.value = "";
+        }}
+      />
+
+      <input
+        ref={inputPdfRef}
+        type="file"
+        accept="application/pdf,image/jpeg,image/png,image/webp"
+        hidden
+        onChange={(e) => {
+          manejarSeleccionArchivos(e.target.files, false);
+          e.target.value = "";
+        }}
+      />
+
+      <input
+        ref={inputCamaraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        onChange={(e) => {
+          manejarSeleccionArchivos(e.target.files, false);
+          e.target.value = "";
+        }}
+      />
+
+      <input
+        ref={inputXmlRef}
+        type="file"
+        accept=".xml,application/xml,text/xml"
+        hidden
+        onChange={(e) => {
+          manejarSeleccionArchivos(e.target.files, true);
+          e.target.value = "";
+        }}
+      />
     </div>
   );
 }

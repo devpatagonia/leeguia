@@ -5,6 +5,7 @@ import io
 import math
 from pathlib import Path
 import re
+from typing import Literal
 import uuid
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Response, UploadFile, status
@@ -27,6 +28,7 @@ from app.models import (
     Documento,
     EstadoDocumento,
     Item,
+    MotivoCorreccion,
     OrigenDocumento,
     Usuario,
 )
@@ -80,6 +82,13 @@ ESTADOS_IGNORADOS_DUPLICADO = {
     EstadoDocumento.DESCARTADO.value,
     EstadoDocumento.ERROR.value,
     EstadoDocumento.REQUIERE_NUEVA_FOTO.value,
+    EstadoDocumento.RECHAZADO.value,
+}
+
+REGLAS_COHERENCIA_PROVEEDOR = {
+    "rut_modulo_11",
+    "iva_19_porciento",
+    "neto_mas_iva_igual_total",
 }
 
 EXTENSIONES_MEDIA_TYPE = {
@@ -126,6 +135,7 @@ class CorreccionResponse(BaseModel):
     usuario_nombre: str | None = None
     valor_anterior: str | None = None
     valor_nuevo: str | None = None
+    motivo: str = MotivoCorreccion.LECTURA_IA.value
     creado_en: datetime
 
 
@@ -152,9 +162,12 @@ class DocumentoResumenResponse(BaseModel):
     modelo_ia: str | None = None
     costo_usd: float | None = None
     subido_en: datetime
+    abierto_en: datetime | None = None
     validado_en: datetime | None = None
     tiempo_validacion_seg: float | None = None
     tiempo_validacion_min: float | None = None
+    tiempo_atencion_seg: float | None = None
+    tiempo_atencion_min: float | None = None
 
 
 class ListaDocumentosResponse(BaseModel):
@@ -183,9 +196,12 @@ class DocumentoDetalleResponse(BaseModel):
     latencia_ms: int | None = None
     costo_usd: float | None = None
     subido_en: datetime
+    abierto_en: datetime | None = None
     validado_en: datetime | None = None
     tiempo_validacion_seg: float | None = None
     tiempo_validacion_min: float | None = None
+    tiempo_atencion_seg: float | None = None
+    tiempo_atencion_min: float | None = None
     campos: list[CampoDocumentoResponse]
     items: list[ItemDocumentoResponse]
     validacion: ResumenValidacion | None = None
@@ -196,6 +212,10 @@ class CorreccionCampoRequest(BaseModel):
     valor: str | int | None = Field(
         ...,
         description="Nuevo valor corregido para el campo.",
+    )
+    motivo: Literal["lectura_ia", "error_documento"] | None = Field(
+        default=None,
+        description="Clasificacion de la correccion: lectura_ia o error_documento.",
     )
 
 
@@ -210,6 +230,13 @@ class PedirNuevaFotoRequest(BaseModel):
     motivo: str | None = Field(
         default=None,
         description="Motivo opcional por el cual se solicita una nueva foto.",
+    )
+
+
+class RechazarDocumentoRequest(BaseModel):
+    motivo: str | None = Field(
+        default=None,
+        description="Motivo del rechazo (por ejemplo, error tributario del proveedor).",
     )
 
 
@@ -479,6 +506,13 @@ def _calcular_tiempos(documento: Documento) -> tuple[float | None, float | None]
     return round(seg, 2), round(seg / 60.0, 2)
 
 
+def _calcular_tiempos_atencion(documento: Documento) -> tuple[float | None, float | None]:
+    if documento.validado_en is None or documento.abierto_en is None:
+        return None, None
+    seg = max(0.0, (documento.validado_en - documento.abierto_en).total_seconds())
+    return round(seg, 2), round(seg / 60.0, 2)
+
+
 def _cargar_documento_completo(db: Session, documento_id: int) -> Documento | None:
     stmt = (
         select(Documento)
@@ -501,6 +535,7 @@ def _serializar_resumen(
 ) -> DocumentoResumenResponse:
     mapa = {c.nombre: _valor_efectivo_campo(c) for c in documento.campos}
     tiempo_seg, tiempo_min = _calcular_tiempos(documento)
+    atencion_seg, atencion_min = _calcular_tiempos_atencion(documento)
     fuente = "xml" if documento.origen == OrigenDocumento.XML.value else "ia"
     campos_corregidos = sum(1 for c in documento.campos if c.corregido)
 
@@ -537,9 +572,12 @@ def _serializar_resumen(
         modelo_ia=documento.modelo_ia,
         costo_usd=float(documento.costo_usd) if documento.costo_usd is not None else None,
         subido_en=documento.subido_en,
+        abierto_en=documento.abierto_en,
         validado_en=documento.validado_en,
         tiempo_validacion_seg=tiempo_seg,
         tiempo_validacion_min=tiempo_min,
+        tiempo_atencion_seg=atencion_seg,
+        tiempo_atencion_min=atencion_min,
     )
 
 
@@ -596,12 +634,14 @@ def _serializar_detalle(
                     usuario_nombre=corr.usuario.nombre if corr.usuario else None,
                     valor_anterior=corr.valor_anterior,
                     valor_nuevo=corr.valor_nuevo,
+                    motivo=corr.motivo,
                     creado_en=corr.creado_en,
                 )
             )
     correcciones_todas.sort(key=lambda x: (x.creado_en, x.id))
 
     tiempo_seg, tiempo_min = _calcular_tiempos(documento)
+    atencion_seg, atencion_min = _calcular_tiempos_atencion(documento)
     fuente = "xml" if documento.origen == OrigenDocumento.XML.value else "ia"
 
     return DocumentoDetalleResponse(
@@ -622,9 +662,12 @@ def _serializar_detalle(
         latencia_ms=documento.latencia_ms,
         costo_usd=float(documento.costo_usd) if documento.costo_usd is not None else None,
         subido_en=documento.subido_en,
+        abierto_en=documento.abierto_en,
         validado_en=documento.validado_en,
         tiempo_validacion_seg=tiempo_seg,
         tiempo_validacion_min=tiempo_min,
+        tiempo_atencion_seg=atencion_seg,
+        tiempo_atencion_min=atencion_min,
         campos=campos_resp,
         items=items_resp,
         validacion=validacion,
@@ -1159,6 +1202,34 @@ def obtener_imagen_documento(
     )
 
 
+@router.post(
+    "/{documento_id}/abrir",
+    response_model=DocumentoDetalleResponse,
+    summary="Registra la primera apertura del documento en P3 para medir tiempo de atencion",
+)
+def registrar_apertura_documento(
+    documento_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+) -> DocumentoDetalleResponse:
+    _ = usuario
+    documento = _cargar_documento_completo(db, documento_id)
+    if documento is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Documento {documento_id} no encontrado.",
+        )
+
+    if documento.abierto_en is None:
+        documento.abierto_en = datetime.now(timezone.utc)
+        db.commit()
+        documento = _cargar_documento_completo(db, documento_id)
+        assert documento is not None
+
+    settings = get_settings()
+    return _serializar_detalle(documento, settings.umbral_confianza)
+
+
 @router.put(
     "/{documento_id}/campos/{nombre}",
     response_model=DocumentoDetalleResponse,
@@ -1191,6 +1262,26 @@ def corregir_campo(
             detail=f"El documento {documento_id} no tiene el campo '{nombre}'.",
         )
 
+    settings = get_settings()
+    motivo_resuelto = datos.motivo
+    if motivo_resuelto is None:
+        extraccion_previa = _reconstruir_extraccion(documento)
+        es_error_doc = False
+        if extraccion_previa is not None and (campo.confianza or 0) >= settings.umbral_confianza:
+            val_previa = evaluar_documento(
+                extraccion_previa,
+                umbral_confianza=settings.umbral_confianza,
+            )
+            es_error_doc = any(
+                e.campo == nombre and e.regla in REGLAS_COHERENCIA_PROVEEDOR
+                for e in val_previa.errores
+            )
+        motivo_resuelto = (
+            MotivoCorreccion.ERROR_DOCUMENTO.value
+            if es_error_doc
+            else MotivoCorreccion.LECTURA_IA.value
+        )
+
     valor_anterior = _valor_efectivo_campo(campo)
     valor_nuevo = _normalizar_valor_campo_para_db(nombre, datos.valor)
 
@@ -1202,15 +1293,16 @@ def corregir_campo(
         usuario_id=usuario.id,
         valor_anterior=valor_anterior,
         valor_nuevo=valor_nuevo,
+        motivo=motivo_resuelto,
     )
     db.add(correccion)
     db.flush()
 
-    settings = get_settings()
     extraccion = _reconstruir_extraccion(documento)
     if extraccion is not None and documento.estado not in (
         EstadoDocumento.VALIDADO.value,
         EstadoDocumento.DESCARTADO.value,
+        EstadoDocumento.RECHAZADO.value,
     ):
         validacion = evaluar_documento(
             extraccion,
@@ -1280,6 +1372,7 @@ def mantener_documento_duplicado(
     if extraccion is not None and documento.estado not in (
         EstadoDocumento.VALIDADO.value,
         EstadoDocumento.DESCARTADO.value,
+        EstadoDocumento.RECHAZADO.value,
     ):
         validacion = evaluar_documento(
             extraccion,
@@ -1314,9 +1407,41 @@ def pedir_nueva_foto(
         )
 
     motivo = (datos.motivo.strip() if datos and datos.motivo else "") or (
-        "Se solicito una nueva foto a bodega por imagen poco legible o incompleta."
+        "Se solicitó una nueva foto a bodega por imagen poco legible o incompleta."
     )
     documento.estado = EstadoDocumento.REQUIERE_NUEVA_FOTO.value
+    documento.mensaje_error = motivo
+    db.commit()
+
+    settings = get_settings()
+    doc_recargado = _cargar_documento_completo(db, documento_id)
+    assert doc_recargado is not None
+    return _serializar_detalle(doc_recargado, settings.umbral_confianza)
+
+
+@router.put(
+    "/{documento_id}/rechazar",
+    response_model=DocumentoDetalleResponse,
+    summary="Rechaza un documento (por ejemplo, por error del proveedor) con motivo",
+)
+def rechazar_documento(
+    documento_id: int,
+    datos: RechazarDocumentoRequest | None = Body(default=None),
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+) -> DocumentoDetalleResponse:
+    _ = usuario
+    documento = _cargar_documento_completo(db, documento_id)
+    if documento is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Documento {documento_id} no encontrado.",
+        )
+
+    motivo = (datos.motivo.strip() if datos and datos.motivo else "") or (
+        "Documento rechazado por error del proveedor."
+    )
+    documento.estado = EstadoDocumento.RECHAZADO.value
     documento.mensaje_error = motivo
     db.commit()
 
@@ -1357,6 +1482,7 @@ def validar_documento(
         EstadoDocumento.ERROR.value,
         EstadoDocumento.DESCARTADO.value,
         EstadoDocumento.REQUIERE_NUEVA_FOTO.value,
+        EstadoDocumento.RECHAZADO.value,
     ) or not documento.campos:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -33,6 +33,12 @@ class EstadoDocumento(str, Enum):
     ERROR = "error"
     DESCARTADO = "descartado"
     REQUIERE_NUEVA_FOTO = "requiere_nueva_foto"
+    RECHAZADO = "rechazado"
+
+
+class MotivoCorreccion(str, Enum):
+    LECTURA_IA = "lectura_ia"
+    ERROR_DOCUMENTO = "error_documento"
 
 
 class Usuario(Base):
@@ -63,7 +69,7 @@ class Documento(Base):
             name="ck_documentos_origen",
         ),
         CheckConstraint(
-            "estado IN ('procesando', 'por_revisar', 'listo', 'validado', 'error', 'descartado', 'requiere_nueva_foto')",
+            "estado IN ('procesando', 'por_revisar', 'listo', 'validado', 'error', 'descartado', 'requiere_nueva_foto', 'rechazado')",
             name="ck_documentos_estado",
         ),
     )
@@ -103,6 +109,10 @@ class Documento(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+    abierto_en: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
     validado_en: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
@@ -173,6 +183,12 @@ class Item(Base):
 
 class Correccion(Base):
     __tablename__ = "correcciones"
+    __table_args__ = (
+        CheckConstraint(
+            "motivo IN ('lectura_ia', 'error_documento')",
+            name="ck_correcciones_motivo",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     campo_id: Mapped[int] = mapped_column(
@@ -189,6 +205,12 @@ class Correccion(Base):
     )
     valor_anterior: Mapped[str | None] = mapped_column(Text, nullable=True)
     valor_nuevo: Mapped[str | None] = mapped_column(Text, nullable=True)
+    motivo: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=MotivoCorreccion.LECTURA_IA.value,
+        server_default=MotivoCorreccion.LECTURA_IA.value,
+    )
     creado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

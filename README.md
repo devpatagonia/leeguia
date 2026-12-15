@@ -25,6 +25,7 @@ leeguia_software/
     pytest.ini
     requirements.txt
     seed.py             # crea la usuaria demo Ana Rios desde .env
+    reiniciar_demo.py   # vacia documentos y uploads/ manteniendo usuarios (requiere --confirmar)
     alembic/
       env.py
       versions/
@@ -32,6 +33,8 @@ leeguia_software/
         0002_agregar_costo_usd.py
         0003_agregar_proveedor_ia.py
         0004_duplicados_y_estados.py
+        0005_estado_rechazado.py
+        0006_motivo_y_abierto_en.py
     app/
       main.py
       config.py
@@ -170,7 +173,7 @@ alembic upgrade head
 Set-Location ..
 ```
 
-Esto crea y actualiza las tablas `usuarios`, `documentos` (incluyendo `proveedor_ia`, `modelo_ia`, `version_prompt`, `tokens_entrada`, `tokens_salida`, `latencia_ms`, `costo_usd`, `duplicado_de` y estados `descartado` y `requiere_nueva_foto`), `campos`, `items` y `correcciones`.
+Esto crea y actualiza las tablas `usuarios`, `documentos` (incluyendo `proveedor_ia`, `modelo_ia`, `version_prompt`, `tokens_entrada`, `tokens_salida`, `latencia_ms`, `costo_usd`, `duplicado_de`, `abierto_en` y estados `descartado`, `requiere_nueva_foto` y `rechazado`), `campos`, `items` y `correcciones` (con `motivo`: `lectura_ia` o `error_documento`).
 
 ### 5. Crear la usuaria demo (Ana Rios)
 
@@ -269,6 +272,16 @@ python eval\evaluar.py --proveedor gemini --conjunto prueba --archivos doc_024.p
 ```
 
 Los resultados se guardan de forma incremental en `eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.csv` y su resumen en `.md` (disponibilidad, reintentos por tipo, exactitud sobre respondidos, latencia media/mediana/p95 y costos en USD y CLP).
+
+## Reiniciar datos de demostracion
+
+Para dejar limpia la base de datos antes de una demostracion (vacia `documentos`, `campos`, `items`, `correcciones` y los archivos de `uploads/`, manteniendo intacta la tabla `usuarios`):
+
+```powershell
+python backend\reiniciar_demo.py --confirmar
+```
+
+El script exige explicitamente `--confirmar`, usa unicamente `DATABASE_URL` y bloquea cualquier ejecucion contra `leeguia_test`.
 
 ## Detener los servicios
 

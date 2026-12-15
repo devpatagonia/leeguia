@@ -49,6 +49,8 @@ export interface ItemDocumento {
   monto: number;
 }
 
+export type MotivoCorreccion = "lectura_ia" | "error_documento";
+
 export interface CorreccionHistorial {
   id: number;
   campo_id: number;
@@ -57,6 +59,7 @@ export interface CorreccionHistorial {
   usuario_nombre: string | null;
   valor_anterior: string | null;
   valor_nuevo: string | null;
+  motivo: MotivoCorreccion;
   creado_en: string;
 }
 
@@ -67,7 +70,8 @@ export type EstadoDocumento =
   | "validado"
   | "error"
   | "descartado"
-  | "requiere_nueva_foto";
+  | "requiere_nueva_foto"
+  | "rechazado";
 
 export interface DuplicadoInfo {
   id: number;
@@ -100,9 +104,12 @@ export interface DocumentoResumen {
   modelo_ia: string | null;
   costo_usd: number | null;
   subido_en: string;
+  abierto_en: string | null;
   validado_en: string | null;
   tiempo_validacion_seg: number | null;
   tiempo_validacion_min: number | null;
+  tiempo_atencion_seg: number | null;
+  tiempo_atencion_min: number | null;
 }
 
 export interface ListaDocumentosResponse {
@@ -131,9 +138,12 @@ export interface DocumentoDetalle {
   latencia_ms: number | null;
   costo_usd: number | null;
   subido_en: string;
+  abierto_en: string | null;
   validado_en: string | null;
   tiempo_validacion_seg: number | null;
   tiempo_validacion_min: number | null;
+  tiempo_atencion_seg: number | null;
+  tiempo_atencion_min: number | null;
   campos: CampoDocumento[];
   items: ItemDocumento[];
   validacion: ResumenValidacion | null;
@@ -150,8 +160,20 @@ export interface CorreccionCampoCritico {
   campo: string;
   total: number;
   corregidos: number;
+  errores_documento: number;
   porcentaje_corregidos: number | null;
   exactitud_ia_porcentaje: number | null;
+}
+
+export interface ErroresProveedorMetricas {
+  total_detectados: number;
+  por_regla: {
+    total: number;
+    iva: number;
+    rut: number;
+  };
+  documentos_rechazados: number;
+  documentos_corregidos: number;
 }
 
 export interface MetricasResponse {
@@ -163,9 +185,15 @@ export interface MetricasResponse {
   tiempo_medio_seg: number | null;
   reduccion_porcentaje: number | null;
   cumple_meta: boolean | null;
+  tiempo_atencion_medio_min: number | null;
+  tiempo_atencion_medio_seg: number | null;
+  reduccion_atencion_porcentaje: number | null;
+  cumple_meta_atencion: boolean | null;
   horas_ahorradas_estimadas: number;
   tiempo_por_semana: TiempoSemana[];
+  tiempo_atencion_por_semana: TiempoSemana[];
   correcciones_por_campo_critico: CorreccionCampoCritico[];
+  errores_proveedor: ErroresProveedorMetricas;
   costos: {
     usd_clp: number;
     documentos_con_costo: number;

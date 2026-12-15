@@ -5,14 +5,17 @@ import { ApiError } from "../api/client";
 import {
   corregirCampoApi,
   descartarDocumentoApi,
+  ESTADOS_PENDIENTES_REVISION,
   listarDocumentosApi,
   mantenerDocumentoApi,
   obtenerDocumentoApi,
   pedirNuevaFotoApi,
+  rechazarDocumentoApi,
+  registrarAperturaDocumentoApi,
   subirDocumentoApi,
   validarDocumentoApi,
 } from "../api/endpoints";
-import type { DocumentoDetalle, ResultadoRegla } from "../api/types";
+import type { DocumentoDetalle, MotivoCorreccion, ResultadoRegla } from "../api/types";
 import { DocumentoConBbox } from "../components/DocumentoConBbox";
 import {
   IconoAdvertenciaAmbar,
@@ -41,6 +44,45 @@ const CAMPOS_PANEL = [
   "total",
 ];
 
+const REGLAS_COHERENCIA_PROVEEDOR = new Set([
+  "rut_modulo_11",
+  "iva_19_porciento",
+  "neto_mas_iva_igual_total",
+]);
+
+function esReglaErrorProveedor(
+  regla: ResultadoRegla | null | undefined,
+  confianza: number | null | undefined
+): boolean {
+  if (!regla || regla.aprobada) return false;
+  if (!REGLAS_COHERENCIA_PROVEEDOR.has(regla.regla)) return false;
+  return (confianza ?? 0) >= 80;
+}
+
+function textoSimpleReglaMovil(
+  regla: ResultadoRegla | null | undefined,
+  esProveedor: boolean
+): string {
+  if (!regla) {
+    return "Confianza baja. Mira este dato en el documento de papel.";
+  }
+  if (esProveedor) {
+    if (regla.regla === "neto_mas_iva_igual_total") {
+      return "El documento parece venir con error del proveedor: el total no cuadra con neto más IVA.";
+    }
+    if (regla.regla === "iva_19_porciento") {
+      return "El documento parece venir con error del proveedor: el IVA no coincide con el 19 % del neto.";
+    }
+    if (regla.regla === "rut_modulo_11") {
+      return "El documento parece venir con error del proveedor: el dígito verificador del RUT es inválido.";
+    }
+  }
+  if (regla.regla === "neto_mas_iva_igual_total") {
+    return "No cuadra con neto más IVA. Mira el total en la guía de papel.";
+  }
+  return regla.mensaje;
+}
+
 export function ResultadoPage() {
   const params = useParams<{ id?: string }>();
   const navigate = useNavigate();
@@ -49,15 +91,22 @@ export function ResultadoPage() {
 
   const [campoEnCorreccion, setCampoEnCorreccion] = useState<string | null>(null);
   const [valorInput, setValorInput] = useState("");
+  const [motivoCorreccion, setMotivoCorreccion] = useState<MotivoCorreccion>("lectura_ia");
+  const [mostrarFormRechazo, setMostrarFormRechazo] = useState(false);
+  const [motivoRechazo, setMotivoRechazo] = useState("");
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [exitoAccion, setExitoAccion] = useState<string | null>(null);
+  const aperturasRegistradasRef = useRef<Set<number>>(new Set());
 
   const { data: colaData, isLoading: cargandoCola } = useQuery({
     queryKey: ["documentos", "cola_revision"],
-    queryFn: () => listarDocumentosApi({ estado: "por_revisar,listo", por_pagina: 50 }),
+    queryFn: () =>
+      listarDocumentosApi({ estado: ESTADOS_PENDIENTES_REVISION, por_pagina: 50 }),
+    refetchInterval: 20000,
   });
 
   const cola = colaData?.items ?? [];
+  const totalPendientesCola = colaData?.total ?? cola.length;
 
   const docIdParam = params.id ? Number(params.id) : null;
   const docIdSeleccionado = useMemo(() => {
@@ -86,16 +135,41 @@ export function ResultadoPage() {
     enabled: Boolean(docIdSeleccionado),
   });
 
+  // Registrar primera apertura en P3 para medir tiempo de atencion
+  useEffect(() => {
+    if (!documento || documento.abierto_en !== null) return;
+    if (aperturasRegistradasRef.current.has(documento.id)) return;
+    aperturasRegistradasRef.current.add(documento.id);
+
+    registrarAperturaDocumentoApi(documento.id)
+      .then((actualizado) => {
+        queryClient.setQueryData(["documento", actualizado.id], actualizado);
+      })
+      .catch(() => {
+        aperturasRegistradasRef.current.delete(documento.id);
+      });
+  }, [documento, queryClient]);
+
   // Limpiar modo correccion al cambiar de documento
   useEffect(() => {
     setCampoEnCorreccion(null);
+    setMotivoCorreccion("lectura_ia");
+    setMostrarFormRechazo(false);
+    setMotivoRechazo("");
     setErrorAccion(null);
     setExitoAccion(null);
   }, [docIdSeleccionado]);
 
   const mutCorregir = useMutation({
-    mutationFn: ({ campo, valor }: { campo: string; valor: string }) =>
-      corregirCampoApi(docIdSeleccionado as number, campo, valor),
+    mutationFn: ({
+      campo,
+      valor,
+      motivo,
+    }: {
+      campo: string;
+      valor: string;
+      motivo: MotivoCorreccion;
+    }) => corregirCampoApi(docIdSeleccionado as number, campo, valor, motivo),
     onSuccess: (actualizado) => {
       queryClient.setQueryData(["documento", actualizado.id], actualizado);
       queryClient.invalidateQueries({ queryKey: ["documentos"] });
@@ -166,6 +240,26 @@ export function ResultadoPage() {
     onError: (err) => {
       setErrorAccion(
         err instanceof Error ? err.message : "No se pudo marcar el documento."
+      );
+    },
+  });
+
+  const mutRechazar = useMutation({
+    mutationFn: (motivo?: string) =>
+      rechazarDocumentoApi(docIdSeleccionado as number, motivo),
+    onSuccess: (actualizado) => {
+      queryClient.setQueryData(["documento", actualizado.id], actualizado);
+      queryClient.invalidateQueries({ queryKey: ["documentos"] });
+      queryClient.invalidateQueries({ queryKey: ["metricas"] });
+      setCampoEnCorreccion(null);
+      setMostrarFormRechazo(false);
+      setMotivoRechazo("");
+      setErrorAccion(null);
+      setExitoAccion("Documento rechazado por error del proveedor. Quedó registrado en el historial.");
+    },
+    onError: (err) => {
+      setErrorAccion(
+        err instanceof Error ? err.message : "No se pudo rechazar el documento."
       );
     },
   });
@@ -248,8 +342,12 @@ export function ResultadoPage() {
     <VistaResultadoContenido
       documento={documento}
       cola={cola}
+      totalPendientesCola={totalPendientesCola}
       campoEnCorreccion={campoEnCorreccion}
       valorInput={valorInput}
+      motivoCorreccion={motivoCorreccion}
+      mostrarFormRechazo={mostrarFormRechazo}
+      motivoRechazo={motivoRechazo}
       errorAccion={errorAccion}
       exitoAccion={exitoAccion}
       guardandoCampo={mutCorregir.isPending}
@@ -257,21 +355,37 @@ export function ResultadoPage() {
       descartando={mutDescartar.isPending}
       manteniendo={mutMantener.isPending}
       pidiendoNuevaFoto={mutPedirNuevaFoto.isPending}
+      rechazando={mutRechazar.isPending}
       subiendoOtraFoto={mutOtraFoto.isPending}
       inputOtraFotoRef={inputOtraFotoRef}
-      onAbrirCorreccion={(nombre, valorSugeridoOActual) => {
+      onAbrirCorreccion={(nombre, valorSugeridoOActual, motivoInicial) => {
         setErrorAccion(null);
         setExitoAccion(null);
+        setMostrarFormRechazo(false);
         setCampoEnCorreccion(nombre);
         setValorInput(valorSugeridoOActual);
+        setMotivoCorreccion(motivoInicial);
       }}
-      onCerrarCorreccion={() => setCampoEnCorreccion(null)}
+      onCerrarCorreccion={() => {
+        setCampoEnCorreccion(null);
+        setMostrarFormRechazo(false);
+      }}
       onCambiarValorInput={setValorInput}
-      onGuardarCorreccion={(campo, valor) => mutCorregir.mutate({ campo, valor })}
+      onCambiarMotivoCorreccion={setMotivoCorreccion}
+      onAbrirFormRechazo={(motivoInicial) => {
+        setMotivoRechazo(motivoInicial);
+        setMostrarFormRechazo(true);
+      }}
+      onCerrarFormRechazo={() => setMostrarFormRechazo(false)}
+      onCambiarMotivoRechazo={setMotivoRechazo}
+      onGuardarCorreccion={(campo, valor, motivo) =>
+        mutCorregir.mutate({ campo, valor, motivo })
+      }
       onValidar={() => mutValidar.mutate()}
       onDescartar={() => mutDescartar.mutate()}
       onMantener={() => mutMantener.mutate()}
       onPedirNuevaFoto={(motivo) => mutPedirNuevaFoto.mutate(motivo)}
+      onRechazar={(motivo) => mutRechazar.mutate(motivo)}
       onSubirOtraFoto={(file) => mutOtraFoto.mutate(file)}
       onNavegarDoc={(id) => navigate(`/documentos/${id}`)}
       onIrSubir={() => navigate("/")}
@@ -288,8 +402,12 @@ interface VistaResultadoContenidoProps {
     tipo_documento: string | null;
     folio: string | null;
   }>;
+  totalPendientesCola: number;
   campoEnCorreccion: string | null;
   valorInput: string;
+  motivoCorreccion: MotivoCorreccion;
+  mostrarFormRechazo: boolean;
+  motivoRechazo: string;
   errorAccion: string | null;
   exitoAccion: string | null;
   guardandoCampo: boolean;
@@ -297,16 +415,26 @@ interface VistaResultadoContenidoProps {
   descartando: boolean;
   manteniendo: boolean;
   pidiendoNuevaFoto: boolean;
+  rechazando: boolean;
   subiendoOtraFoto: boolean;
   inputOtraFotoRef: React.RefObject<HTMLInputElement | null>;
-  onAbrirCorreccion: (nombre: string, valorInicial: string) => void;
+  onAbrirCorreccion: (
+    nombre: string,
+    valorInicial: string,
+    motivoInicial: MotivoCorreccion
+  ) => void;
   onCerrarCorreccion: () => void;
   onCambiarValorInput: (v: string) => void;
-  onGuardarCorreccion: (campo: string, valor: string) => void;
+  onCambiarMotivoCorreccion: (m: MotivoCorreccion) => void;
+  onAbrirFormRechazo: (motivoInicial: string) => void;
+  onCerrarFormRechazo: () => void;
+  onCambiarMotivoRechazo: (m: string) => void;
+  onGuardarCorreccion: (campo: string, valor: string, motivo: MotivoCorreccion) => void;
   onValidar: () => void;
   onDescartar: () => void;
   onMantener: () => void;
   onPedirNuevaFoto: (motivo?: string) => void;
+  onRechazar: (motivo?: string) => void;
   onSubirOtraFoto: (file: File) => void;
   onNavegarDoc: (id: number) => void;
   onIrSubir: () => void;
@@ -315,8 +443,12 @@ interface VistaResultadoContenidoProps {
 function VistaResultadoContenido({
   documento,
   cola,
+  totalPendientesCola,
   campoEnCorreccion,
   valorInput,
+  motivoCorreccion,
+  mostrarFormRechazo,
+  motivoRechazo,
   errorAccion,
   exitoAccion,
   guardandoCampo,
@@ -324,16 +456,22 @@ function VistaResultadoContenido({
   descartando,
   manteniendo,
   pidiendoNuevaFoto,
+  rechazando,
   subiendoOtraFoto,
   inputOtraFotoRef,
   onAbrirCorreccion,
   onCerrarCorreccion,
   onCambiarValorInput,
+  onCambiarMotivoCorreccion,
+  onAbrirFormRechazo,
+  onCerrarFormRechazo,
+  onCambiarMotivoRechazo,
   onGuardarCorreccion,
   onValidar,
   onDescartar,
   onMantener,
   onPedirNuevaFoto,
+  onRechazar,
   onSubirOtraFoto,
   onNavegarDoc,
   onIrSubir,
@@ -390,13 +528,15 @@ function VistaResultadoContenido({
   const yaValidado = documento.estado === "validado";
   const esDescartado = documento.estado === "descartado";
   const esRequiereNuevaFoto = documento.estado === "requiere_nueva_foto";
+  const esRechazado = documento.estado === "rechazado";
   const tieneDuplicadoPendiente =
-    documento.duplicado_de !== null && !esDescartado;
+    documento.duplicado_de !== null && !esDescartado && !esRechazado;
   const bloqueoConfirmar =
     reglasConError ||
     yaValidado ||
     esDescartado ||
     esRequiereNuevaFoto ||
+    esRechazado ||
     tieneDuplicadoPendiente ||
     validando;
 
@@ -407,13 +547,19 @@ function VistaResultadoContenido({
       reglaFallida?.valor_sugerido !== null && reglaFallida?.valor_sugerido !== undefined
         ? String(reglaFallida.valor_sugerido)
         : campo?.valor_efectivo ?? "";
-    onAbrirCorreccion(nombre, inicial);
+    const motivoDefecto: MotivoCorreccion = esReglaErrorProveedor(
+      reglaFallida,
+      campo?.confianza
+    )
+      ? "error_documento"
+      : "lectura_ia";
+    onAbrirCorreccion(nombre, inicial, motivoDefecto);
   }
 
   function manejarSubmitCorreccion(e: FormEvent) {
     e.preventDefault();
     if (!campoEnCorreccion) return;
-    onGuardarCorreccion(campoEnCorreccion, valorInput.trim());
+    onGuardarCorreccion(campoEnCorreccion, valorInput.trim(), motivoCorreccion);
   }
 
   // Documento en estado error (ej. 503 o timeout)
@@ -423,6 +569,7 @@ function VistaResultadoContenido({
       <div className="resultado-shell">
         <BarraColaStrip
           cola={cola}
+          totalPendientesCola={totalPendientesCola}
           documentoActualId={documento.id}
           tituloDoc={tituloDoc}
           idxActual={idxActual}
@@ -483,6 +630,10 @@ function VistaResultadoContenido({
     const reglaFallida = erroresPorCampo.get(campoEnCorreccion);
     const valorSugerido = reglaFallida?.valor_sugerido ?? null;
     const etiquetaCampo = nombreCampoLegible(campoEnCorreccion);
+    const esErrorProveedor = esReglaErrorProveedor(reglaFallida, campoObj?.confianza);
+    const motivoRechazoDefecto = reglaFallida
+      ? `Error del proveedor: ${reglaFallida.mensaje}`
+      : `Documento rechazado por inconsistencia en ${etiquetaCampo.toLowerCase()}.`;
 
     return (
       <div className="resultado-shell">
@@ -514,10 +665,23 @@ function VistaResultadoContenido({
               </p>
             </div>
 
+            {esErrorProveedor && (
+              <div className="alerta alerta-ambar">
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                  <IconoAdvertenciaAmbar />
+                  <span>
+                    La lectura tiene alta confianza ({campoObj?.confianza ?? 0} %), pero el dato no
+                    cumple la validación tributaria. El documento parece venir con error del
+                    proveedor: puedes corregir el dato o rechazar el documento.
+                  </span>
+                </div>
+              </div>
+            )}
+
             <div>
               <div className="comparacion-fila">
                 <span style={{ color: "var(--texto-secundario)", fontSize: 13 }}>
-                  Leído por la IA, confianza {campoObj?.confianza ?? 0}
+                  Leído por la IA, confianza {campoObj?.confianza ?? 0} %
                 </span>
                 <span className="valor-tachado">
                   {formatearValorCampo(campoEnCorreccion, campoObj?.valor_ia)}
@@ -581,11 +745,40 @@ function VistaResultadoContenido({
                 <button
                   type="button"
                   className="btn btn-contorno btn-sm"
-                  onClick={() => onCambiarValorInput(String(valorSugerido))}
+                  onClick={() => {
+                    onCambiarValorInput(String(valorSugerido));
+                    if (esErrorProveedor) {
+                      onCambiarMotivoCorreccion("error_documento");
+                    }
+                  }}
                 >
                   Usar valor sugerido: {formatearValorCampo(campoEnCorreccion, valorSugerido)}
                 </button>
               )}
+
+              <div>
+                <span className="campo-label">¿Por qué se corrige este dato?</span>
+                <div className="motivo-selector" role="radiogroup" aria-label="Motivo de la corrección">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={motivoCorreccion === "lectura_ia"}
+                    className={`motivo-btn${motivoCorreccion === "lectura_ia" ? " activo" : ""}`}
+                    onClick={() => onCambiarMotivoCorreccion("lectura_ia")}
+                  >
+                    La IA leyó mal
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={motivoCorreccion === "error_documento"}
+                    className={`motivo-btn${motivoCorreccion === "error_documento" ? " activo" : ""}`}
+                    onClick={() => onCambiarMotivoCorreccion("error_documento")}
+                  >
+                    El documento venía con error
+                  </button>
+                </div>
+              </div>
 
               {errorAccion && (
                 <div className="alerta alerta-coral" role="alert">
@@ -603,20 +796,81 @@ function VistaResultadoContenido({
                   : `Guardar ${etiquetaCampo.toLowerCase()} y seguir`}
               </button>
 
-              <button
-                type="button"
-                className="btn btn-secundario btn-ancho"
-                disabled={pidiendoNuevaFoto}
-                onClick={() =>
-                  onPedirNuevaFoto(
-                    `Foto poco legible en ${etiquetaCampo.toLowerCase()}. Se solicitó nueva captura a bodega.`
-                  )
-                }
-              >
-                {pidiendoNuevaFoto
-                  ? "Marcando documento..."
-                  : "Pedir otra foto a bodega"}
-              </button>
+              {esErrorProveedor ? (
+                !mostrarFormRechazo ? (
+                  <button
+                    type="button"
+                    className="btn btn-secundario btn-ancho"
+                    style={{ borderColor: "var(--coral-borde)", color: "#ffd4ce" }}
+                    disabled={rechazando}
+                    onClick={() => onAbrirFormRechazo(motivoRechazoDefecto)}
+                  >
+                    Rechazar documento
+                  </button>
+                ) : (
+                  <div
+                    style={{
+                      border: "1px solid var(--coral-borde)",
+                      backgroundColor: "var(--coral-suave)",
+                      borderRadius: 8,
+                      padding: 12,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 10,
+                    }}
+                  >
+                    <label htmlFor="motivo-rechazo" className="campo-label" style={{ marginBottom: 0 }}>
+                      Motivo del rechazo (quedará en el historial)
+                    </label>
+                    <input
+                      id="motivo-rechazo"
+                      type="text"
+                      className="input-texto"
+                      value={motivoRechazo}
+                      onChange={(e) => onCambiarMotivoRechazo(e.target.value)}
+                    />
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secundario btn-sm"
+                        style={{
+                          flex: 1,
+                          backgroundColor: "var(--coral)",
+                          color: "#ffffff",
+                          borderColor: "var(--coral)",
+                        }}
+                        disabled={rechazando}
+                        onClick={() => onRechazar(motivoRechazo.trim() || motivoRechazoDefecto)}
+                      >
+                        {rechazando ? "Rechazando..." : "Confirmar rechazo"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-contorno btn-sm"
+                        disabled={rechazando}
+                        onClick={onCerrarFormRechazo}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secundario btn-ancho"
+                  disabled={pidiendoNuevaFoto}
+                  onClick={() =>
+                    onPedirNuevaFoto(
+                      `Foto poco legible en ${etiquetaCampo.toLowerCase()}. Se solicitó nueva captura a bodega.`
+                    )
+                  }
+                >
+                  {pidiendoNuevaFoto
+                    ? "Marcando documento..."
+                    : "Pedir otra foto a bodega"}
+                </button>
+              )}
             </form>
           </aside>
         </div>
@@ -627,25 +881,70 @@ function VistaResultadoContenido({
   // MODO P3: Resultado completo (Desktop) + Vista movil compacta (07-movil)
   const campoDudosoMovil = primerCampoMarcado ? mapaCampos.get(primerCampoMarcado) : null;
   const reglaMovil = primerCampoMarcado ? erroresPorCampo.get(primerCampoMarcado) : null;
+  const esErrorProveedorMovil = esReglaErrorProveedor(reglaMovil, campoDudosoMovil?.confianza);
+  const camposResumenMovil = ["rut_emisor", "fecha_emision", "neto", "iva"]
+    .filter((n) => n !== primerCampoMarcado)
+    .slice(0, 3);
 
   return (
     <div className="resultado-shell">
-      <BarraColaStrip
-        cola={cola}
-        documentoActualId={documento.id}
-        tituloDoc={tituloDoc}
-        idxActual={idxActual}
-        docAnterior={docAnterior}
-        docSiguiente={docSiguiente}
-        onNavegarDoc={onNavegarDoc}
-      />
+      <div className="desktop-solo">
+        <BarraColaStrip
+          cola={cola}
+          totalPendientesCola={totalPendientesCola}
+          documentoActualId={documento.id}
+          tituloDoc={tituloDoc}
+          idxActual={idxActual}
+          docAnterior={docAnterior}
+          docSiguiente={docSiguiente}
+          onNavegarDoc={onNavegarDoc}
+        />
+      </div>
 
-      {/* Vista movil fiel a 07-movil: recorte del dato dudoso como accion principal */}
-      <div className="movil-solo" style={{ padding: "18px 16px 32px" }}>
+      {/* Vista movil fiel a docs/mockups/07-movil.png */}
+      <div className="movil-solo movil-resultado">
+        {(docAnterior || docSiguiente || totalPendientesCola > 1) && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              marginBottom: 12,
+              paddingBottom: 10,
+              borderBottom: "1px solid var(--border-sutil)",
+            }}
+          >
+            <span style={{ fontSize: 12.5, color: "var(--texto-secundario)" }}>
+              {idxActual >= 0
+                ? `${idxActual + 1} de ${totalPendientesCola} pendientes`
+                : `${totalPendientesCola} pendientes`}
+            </span>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-contorno btn-sm"
+                disabled={!docAnterior}
+                onClick={() => docAnterior && onNavegarDoc(docAnterior.id)}
+              >
+                Anterior
+              </button>
+              <button
+                type="button"
+                className="btn btn-contorno btn-sm"
+                disabled={!docSiguiente}
+                onClick={() => docSiguiente && onNavegarDoc(docSiguiente.id)}
+              >
+                Siguiente
+              </button>
+            </div>
+          </div>
+        )}
+
         <div style={{ fontSize: 13, color: "var(--texto-secundario)" }}>
           {emisor || "Proveedor"}
         </div>
-        <h1 style={{ margin: "2px 0 14px", fontSize: 26, fontWeight: 700 }}>{tituloDoc}</h1>
+        <h1 style={{ margin: "2px 0 14px", fontSize: 25, fontWeight: 700 }}>{tituloDoc}</h1>
 
         {tieneDuplicadoPendiente && (
           <div className="alerta alerta-ambar" style={{ flexDirection: "column", marginBottom: 14 }}>
@@ -683,6 +982,15 @@ function VistaResultadoContenido({
           </div>
         )}
 
+        {esRechazado && (
+          <div className="alerta alerta-coral" style={{ marginBottom: 14 }}>
+            <span>
+              <strong>Documento rechazado:</strong>{" "}
+              {documento.mensaje_error || "Error del proveedor."}
+            </span>
+          </div>
+        )}
+
         {esRequiereNuevaFoto && (
           <div className="alerta alerta-coral" style={{ marginBottom: 14 }}>
             <span>{documento.mensaje_error || "Se solicitó otra foto a bodega."}</span>
@@ -706,45 +1014,43 @@ function VistaResultadoContenido({
         )}
 
         <div className="lista-campos" style={{ marginBottom: 16 }}>
-          {["rut_emisor", "fecha_emision", "neto", "iva", "total"]
-            .filter((n) => n !== primerCampoMarcado)
-            .map((nombre) => {
-              const c = mapaCampos.get(nombre);
-              if (!c) return null;
-              return (
-                <div
-                  key={nombre}
-                  className="fila-campo"
-                  style={{ gridTemplateColumns: "100px 1fr", padding: "10px 4px" }}
-                  onClick={() => prepararYAbrirCorreccion(nombre)}
-                >
-                  <span className="fila-campo-nombre">{nombreCampoLegible(nombre)}</span>
-                  <span className="fila-campo-valor mono" style={{ textAlign: "right" }}>
-                    {formatearValorCampo(nombre, c.valor_efectivo)}
-                  </span>
-                </div>
-              );
-            })}
+          {camposResumenMovil.map((nombre) => {
+            const c = mapaCampos.get(nombre);
+            if (!c) return null;
+            return (
+              <div
+                key={nombre}
+                className="fila-campo"
+                style={{ gridTemplateColumns: "96px minmax(0, 1fr)", padding: "10px 4px" }}
+                onClick={() => prepararYAbrirCorreccion(nombre)}
+              >
+                <span className="fila-campo-nombre">{nombreCampoLegible(nombre)}</span>
+                <span className="fila-campo-valor mono" style={{ textAlign: "right" }}>
+                  {formatearValorCampo(nombre, c.valor_efectivo)}
+                </span>
+              </div>
+            );
+          })}
         </div>
 
-        {primerCampoMarcado && campoDudosoMovil && (
-          <div
-            style={{
-              border: "1.5px solid var(--coral)",
-              backgroundColor: "var(--coral-suave)",
-              borderRadius: 10,
-              padding: 16,
-              marginBottom: 16,
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
+        {primerCampoMarcado && campoDudosoMovil && !esRechazado && !esDescartado && (
+          <div className="movil-tarjeta-revision">
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "baseline",
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
               <strong>{nombreCampoLegible(primerCampoMarcado)} por revisar</strong>
               <span className="valor-tachado" style={{ fontSize: 16 }}>
                 {formatearValorCampo(primerCampoMarcado, campoDudosoMovil.valor_efectivo)}
               </span>
             </div>
             <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--texto-secundario)" }}>
-              {reglaMovil?.mensaje || "Confianza baja. Revisa este dato en la guía de papel."}
+              {textoSimpleReglaMovil(reglaMovil, esErrorProveedorMovil)}
             </p>
             {reglaMovil?.valor_sugerido !== null && reglaMovil?.valor_sugerido !== undefined ? (
               <button
@@ -752,7 +1058,11 @@ function VistaResultadoContenido({
                 className="btn btn-primario btn-ancho"
                 disabled={guardandoCampo}
                 onClick={() =>
-                  onGuardarCorreccion(primerCampoMarcado, String(reglaMovil.valor_sugerido))
+                  onGuardarCorreccion(
+                    primerCampoMarcado,
+                    String(reglaMovil.valor_sugerido),
+                    esErrorProveedorMovil ? "error_documento" : "lectura_ia"
+                  )
                 }
               >
                 {guardandoCampo
@@ -768,6 +1078,42 @@ function VistaResultadoContenido({
                 Corregir {nombreCampoLegible(primerCampoMarcado).toLowerCase()}
               </button>
             )}
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                gap: 8,
+                marginTop: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <button
+                type="button"
+                className="movil-link-btn"
+                style={{ fontSize: 12.5, padding: "4px 0" }}
+                onClick={() => prepararYAbrirCorreccion(primerCampoMarcado)}
+              >
+                Escribir otro valor
+              </button>
+              {esErrorProveedorMovil && (
+                <button
+                  type="button"
+                  className="movil-link-btn"
+                  style={{ fontSize: 12.5, padding: "4px 0", color: "var(--coral)" }}
+                  disabled={rechazando}
+                  onClick={() =>
+                    onRechazar(
+                      reglaMovil
+                        ? `Error del proveedor: ${reglaMovil.mensaje}`
+                        : "Documento rechazado por error del proveedor."
+                    )
+                  }
+                >
+                  {rechazando ? "Rechazando..." : "Rechazar documento"}
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -790,13 +1136,15 @@ function VistaResultadoContenido({
         >
           {yaValidado
             ? "Documento confirmado"
-            : esDescartado
-              ? "Documento descartado"
-              : esRequiereNuevaFoto
-                ? "Requiere nueva foto"
-                : validando
-                  ? "Confirmando..."
-                  : textoConfirmar}
+            : esRechazado
+              ? "Documento rechazado"
+              : esDescartado
+                ? "Documento descartado"
+                : esRequiereNuevaFoto
+                  ? "Requiere nueva foto"
+                  : validando
+                    ? "Confirmando..."
+                    : textoConfirmar}
         </button>
       </div>
 
@@ -888,6 +1236,15 @@ function VistaResultadoContenido({
             {esDescartado && (
               <div className="alerta alerta-ambar">
                 <span>Documento descartado. Ya no aparece en la cola por revisar.</span>
+              </div>
+            )}
+
+            {esRechazado && (
+              <div className="alerta alerta-coral">
+                <span>
+                  <strong>Documento rechazado:</strong>{" "}
+                  {documento.mensaje_error || "Error del proveedor."}
+                </span>
               </div>
             )}
 
@@ -1008,7 +1365,11 @@ function VistaResultadoContenido({
             )}
 
             <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
-              {primerCampoMarcado && !yaValidado && !esDescartado && !esRequiereNuevaFoto && (
+              {primerCampoMarcado &&
+                !yaValidado &&
+                !esDescartado &&
+                !esRequiereNuevaFoto &&
+                !esRechazado && (
                 <button
                   type="button"
                   className="btn btn-primario btn-ancho"
@@ -1030,27 +1391,31 @@ function VistaResultadoContenido({
               >
                 {yaValidado
                   ? "Documento confirmado"
-                  : esDescartado
-                    ? "Documento descartado"
-                    : esRequiereNuevaFoto
-                      ? "Requiere nueva foto"
-                      : validando
-                        ? "Confirmando..."
-                        : textoConfirmar}
+                  : esRechazado
+                    ? "Documento rechazado"
+                    : esDescartado
+                      ? "Documento descartado"
+                      : esRequiereNuevaFoto
+                        ? "Requiere nueva foto"
+                        : validando
+                          ? "Confirmando..."
+                          : textoConfirmar}
               </button>
 
               <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--texto-apagado)" }}>
                 {tieneDuplicadoPendiente
                   ? "Resuelve el aviso de duplicado (Descartar o Mantener) antes de confirmar."
-                  : esDescartado
-                    ? "Documento descartado. Puedes consultarlo en el historial."
-                    : esRequiereNuevaFoto
-                      ? "Se solicitó una nueva foto a bodega."
-                      : reglasConError
-                        ? "Para confirmar, revisa los datos marcados. La confianza va de 0 a 100."
-                        : yaValidado
-                          ? "Documento validado y registrado en el historial."
-                          : "Todas las reglas de verificación pasaron. Haz clic en un campo si deseas editarlo."}
+                  : esRechazado
+                    ? "Documento rechazado por error del proveedor. Puedes consultarlo en el historial."
+                    : esDescartado
+                      ? "Documento descartado. Puedes consultarlo en el historial."
+                      : esRequiereNuevaFoto
+                        ? "Se solicitó una nueva foto a bodega."
+                        : reglasConError
+                          ? "Para confirmar, revisa los datos marcados. La confianza va de 0 a 100."
+                          : yaValidado
+                            ? "Documento validado y registrado en el historial."
+                            : "Todas las reglas de verificación pasaron. Haz clic en un campo si deseas editarlo."}
               </p>
             </div>
           </aside>
@@ -1074,6 +1439,7 @@ function VistaResultadoContenido({
 
 function BarraColaStrip({
   cola,
+  totalPendientesCola,
   documentoActualId,
   tituloDoc,
   idxActual,
@@ -1082,6 +1448,7 @@ function BarraColaStrip({
   onNavegarDoc,
 }: {
   cola: Array<{ id: number; estado: string; origen: "foto" | "pdf" | "xml" }>;
+  totalPendientesCola: number;
   documentoActualId: number;
   tituloDoc: string;
   idxActual: number;
@@ -1126,12 +1493,15 @@ function BarraColaStrip({
             );
           })}
         </div>
-        <div style={{ fontSize: 13.5, color: "var(--texto-secundario)", whiteSpace: "nowrap" }}>
+        <div
+          className="cola-strip-titulo"
+          style={{ fontSize: 13.5, color: "var(--texto-secundario)", whiteSpace: "nowrap" }}
+        >
           <strong style={{ color: "var(--texto-principal)" }}>{tituloDoc}</strong>
           {idxActual >= 0
-            ? ` · ${idxActual + 1} de ${cola.length} pendientes`
-            : cola.length > 0
-              ? ` · ${cola.length} pendientes en cola`
+            ? ` · ${idxActual + 1} de ${totalPendientesCola} pendientes`
+            : totalPendientesCola > 0
+              ? ` · ${totalPendientesCola} pendientes en cola`
               : " · sin pendientes en cola"}
         </div>
       </div>

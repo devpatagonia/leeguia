@@ -1,4 +1,4 @@
-import { useState, type WheelEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CampoDocumento } from "../api/types";
 import { useProtectedImageUrl } from "./ProtectedImage";
 import { nombreCampoLegible } from "../utils/formato";
@@ -24,6 +24,24 @@ export function DocumentoConBbox({
 }: DocumentoConBboxProps) {
   const { url, cargando, error } = useProtectedImageUrl(origen === "xml" ? null : documentoId);
   const [zoom, setZoom] = useState(1);
+  const visorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const elemento = visorRef.current;
+    if (!elemento || origen === "xml") return;
+
+    const manejarRueda = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.shiftKey && Math.abs(e.deltaY) < 4) return;
+      e.preventDefault();
+      const paso = e.deltaY < 0 ? 0.15 : -0.15;
+      setZoom((z) => Math.min(2.6, Math.max(0.8, Number((z + paso).toFixed(2)))));
+    };
+
+    elemento.addEventListener("wheel", manejarRueda, { passive: false });
+    return () => {
+      elemento.removeEventListener("wheel", manejarRueda);
+    };
+  }, [origen]);
 
   if (origen === "xml") {
     return (
@@ -53,15 +71,8 @@ export function DocumentoConBbox({
     );
   }
 
-  function manejarRueda(e: WheelEvent<HTMLDivElement>) {
-    if (!e.ctrlKey && !e.shiftKey && Math.abs(e.deltaY) < 4) return;
-    e.preventDefault();
-    const paso = e.deltaY < 0 ? 0.15 : -0.15;
-    setZoom((z) => Math.min(2.6, Math.max(0.8, Number((z + paso).toFixed(2)))));
-  }
-
   return (
-    <div className="mesa-visor" onWheel={manejarRueda}>
+    <div ref={visorRef} className="mesa-visor">
       {cargando && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--texto-secundario)" }}>
           <span className="spinner" />

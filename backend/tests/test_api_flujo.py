@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from PIL import Image
 import pymupdf
+import pytest
 from sqlalchemy.orm import Session
 
 from app.ia.extractor import VERSION_PROMPT, ErrorTimeoutIA
@@ -526,6 +527,187 @@ class TestDuplicadosNuevaFotoYDemo:
         r_hist = client.get("/documentos?estado=requiere_nueva_foto", headers=headers)
         assert r_hist.status_code == 200
         assert r_hist.json()["total"] == 1
+
+    def test_rechazar_documento_por_error_del_proveedor(
+        self,
+        db_session: Session,
+        monkeypatch,
+    ) -> None:
+        client = TestClient(app)
+        headers, _ = _autenticar_ana(client, db_session)
+
+        # Alta confianza en total pero total inconsistente (error del proveedor)
+        monkeypatch.setattr(
+            router_documentos,
+            "ejecutar_extraccion_ia",
+            lambda **kwargs: _resultado_ia_simulado(folio="8801", total=1465120, conf_total=96),
+        )
+        r_doc = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("error_proveedor.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        assert r_doc.status_code == 201
+        doc_id = r_doc.json()["id"]
+        assert r_doc.json()["estado"] == "por_revisar"
+
+        r_rej = client.put(
+            f"/documentos/{doc_id}/rechazar",
+            headers=headers,
+            json={"motivo": "Total impreso no cuadra con neto mas IVA (error del proveedor)."},
+        )
+        assert r_rej.status_code == 200
+        assert r_rej.json()["estado"] == "rechazado"
+        assert "proveedor" in r_rej.json()["mensaje_error"]
+
+        # Un documento rechazado no se puede validar ni aparece en pendientes por revisar
+        r_val = client.put(f"/documentos/{doc_id}/validar", headers=headers)
+        assert r_val.status_code == 400
+
+        r_pend = client.get("/documentos?estado=por_revisar,listo", headers=headers)
+        assert r_pend.status_code == 200
+        assert r_pend.json()["total"] == 0
+
+        r_hist = client.get("/documentos?estado=rechazado", headers=headers)
+        assert r_hist.status_code == 200
+        assert r_hist.json()["total"] == 1
+        assert r_hist.json()["items"][0]["id"] == doc_id
+
+    def test_motivo_correccion_tiempo_atencion_exactitud_ia_y_errores_proveedor(
+        self,
+        db_session: Session,
+        monkeypatch,
+    ) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        client = TestClient(app)
+        headers, _ = _autenticar_ana(client, db_session)
+
+        # 1) Doc con error del documento (total errado con alta confianza -> motivo por defecto error_documento)
+        monkeypatch.setattr(
+            router_documentos,
+            "ejecutar_extraccion_ia",
+            lambda **kwargs: _resultado_ia_simulado(folio="9101", total=1465120, conf_total=95),
+        )
+        r1 = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("err_total.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        assert r1.status_code == 201
+        id1 = r1.json()["id"]
+
+        # Abrir en P3 dos veces: abierto_en debe fijarse solo la primera vez
+        r1_abrir_1 = client.post(f"/documentos/{id1}/abrir", headers=headers)
+        assert r1_abrir_1.status_code == 200
+        abierto_1 = r1_abrir_1.json()["abierto_en"]
+        assert abierto_1 is not None
+
+        r1_abrir_2 = client.post(f"/documentos/{id1}/abrir", headers=headers)
+        assert r1_abrir_2.status_code == 200
+        assert r1_abrir_2.json()["abierto_en"] == abierto_1
+
+        # Corregir total sin enviar motivo -> por defecto error_documento
+        r1_corr = client.put(
+            f"/documentos/{id1}/campos/total",
+            headers=headers,
+            json={"valor": 1485120},
+        )
+        assert r1_corr.status_code == 200
+        assert r1_corr.json()["correcciones"][-1]["motivo"] == "error_documento"
+
+        r1_val = client.put(f"/documentos/{id1}/validar", headers=headers)
+        assert r1_val.status_code == 200
+
+        # Ajustar timestamps para comprobar tiempo de atencion (1 min) distinto de tiempo subida (4 min)
+        doc1 = db_session.get(Documento, id1)
+        assert doc1 is not None
+        ahora = datetime.now(timezone.utc)
+        doc1.subido_en = ahora - timedelta(minutes=4)
+        doc1.abierto_en = ahora - timedelta(minutes=1)
+        doc1.validado_en = ahora
+        db_session.commit()
+
+        # 2) Doc con error de lectura IA (baja confianza, motivo lectura_ia explicito)
+        monkeypatch.setattr(
+            router_documentos,
+            "ejecutar_extraccion_ia",
+            lambda **kwargs: _resultado_ia_simulado(folio="9102", total=1465120, conf_total=62),
+        )
+        r2 = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("err_ia.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        id2 = r2.json()["id"]
+        client.post(f"/documentos/{id2}/abrir", headers=headers)
+        r2_corr = client.put(
+            f"/documentos/{id2}/campos/total",
+            headers=headers,
+            json={"valor": 1485120, "motivo": "lectura_ia"},
+        )
+        assert r2_corr.status_code == 200
+        assert r2_corr.json()["correcciones"][-1]["motivo"] == "lectura_ia"
+        assert client.put(f"/documentos/{id2}/validar", headers=headers).status_code == 200
+
+        doc2 = db_session.get(Documento, id2)
+        assert doc2 is not None
+        doc2.subido_en = ahora - timedelta(minutes=6)
+        doc2.abierto_en = ahora - timedelta(minutes=2)
+        doc2.validado_en = ahora
+        db_session.commit()
+
+        # 3) Doc rechazado por IVA mal calculado (error del proveedor) -> excluido de exactitud IA, incluido en errores_proveedor
+        res_iva_malo = _resultado_ia_simulado(folio="9103", total=1448000, conf_total=95)
+        res_iva_malo.datos.iva.valor = 200000
+        res_iva_malo.datos.iva.confianza = 96
+        monkeypatch.setattr(
+            router_documentos,
+            "ejecutar_extraccion_ia",
+            lambda **kwargs: res_iva_malo,
+        )
+        r3 = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("err_iva.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        id3 = r3.json()["id"]
+        r3_rej = client.put(
+            f"/documentos/{id3}/rechazar",
+            headers=headers,
+            json={"motivo": "IVA mal calculado por el proveedor"},
+        )
+        assert r3_rej.status_code == 200
+
+        # Verificar GET /metricas
+        r_met = client.get("/metricas", headers=headers)
+        assert r_met.status_code == 200
+        m = r_met.json()
+
+        # Tiempo desde subida promedio: (4 + 6) / 2 = 5.0 min
+        # Tiempo de atencion promedio: (1 + 2) / 2 = 1.5 min
+        assert m["tiempo_medio_min"] == pytest.approx(5.0, abs=0.05)
+        assert m["tiempo_atencion_medio_min"] == pytest.approx(1.5, abs=0.05)
+        assert m["cumple_meta_atencion"] is True
+        assert len(m["tiempo_atencion_por_semana"]) == 1
+
+        # Exactitud IA de 'total': 2 validados (excluye el rechazado), solo 1 fue lectura_ia (excluye error_documento) -> 50 %
+        mapa_campos = {c["campo"]: c for c in m["correcciones_por_campo_critico"]}
+        assert mapa_campos["total"]["total"] == 2
+        assert mapa_campos["total"]["corregidos"] == 1
+        assert mapa_campos["total"]["errores_documento"] == 1
+        assert mapa_campos["total"]["exactitud_ia_porcentaje"] == 50.0
+        # IVA en los 2 validados no fue corregido -> 100 % (rechazado no afecta)
+        assert mapa_campos["iva"]["exactitud_ia_porcentaje"] == 100.0
+
+        # Errores de proveedor detectados: 1 total (corregido con error_documento) + 1 iva (rechazado) = 2
+        ep = m["errores_proveedor"]
+        assert ep["total_detectados"] == 2
+        assert ep["por_regla"]["total"] == 1
+        assert ep["por_regla"]["iva"] == 1
+        assert ep["por_regla"]["rut"] == 0
+        assert ep["documentos_rechazados"] == 1
+        assert ep["documentos_corregidos"] == 1
 
     def test_documentos_demo_activan_las_reglas_y_valores_sugeridos_esperados(self) -> None:
         import json

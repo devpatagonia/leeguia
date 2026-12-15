@@ -21,6 +21,27 @@ TASA_IVA = 0.19
 TOLERANCIA_IVA_PESOS = 1
 
 
+def _fmt_monto(valor: int) -> str:
+    """Formatea un entero con separador de miles chileno (ej. 1.248.000)."""
+    return f"{valor:,}".replace(",", ".")
+
+
+def _fmt_rut_legible(rut_normalizado: str) -> str:
+    """Formatea un RUT normalizado con puntos para lectura humana (ej. 76.412.583-5)."""
+    partes = rut_normalizado.split("-")
+    if len(partes) != 2 or not partes[0].isdigit():
+        return rut_normalizado
+    return f"{_fmt_monto(int(partes[0]))}-{partes[1]}"
+
+
+def _etiqueta_campo_rut(campo: str) -> str:
+    if campo == "rut_emisor":
+        return "RUT emisor"
+    if campo == "rut_receptor":
+        return "RUT receptor"
+    return "RUT"
+
+
 def calcular_dv_rut(cuerpo: str) -> str:
     """Calcula el digito verificador de un RUT chileno mediante modulo 11."""
     if not cuerpo or not cuerpo.isdigit():
@@ -78,14 +99,16 @@ def normalizar_rut(rut: str) -> str | None:
 
 
 def validar_rut(rut: str | None, campo: str = "rut_emisor") -> ResultadoRegla:
-    """Valida el digito verificador de un RUT chileno por modulo 11."""
+    """Valida el dígito verificador de un RUT chileno por módulo 11."""
+    etiqueta = _etiqueta_campo_rut(campo)
+
     if rut is None or not rut.strip():
         return ResultadoRegla(
             regla="rut_modulo_11",
             campo=campo,
             aprobada=False,
             severidad=SeveridadRegla.ERROR,
-            mensaje="RUT faltante o vacio.",
+            mensaje=f"{etiqueta} faltante o vacío.",
             valor_actual=rut,
             valor_sugerido=None,
         )
@@ -97,7 +120,7 @@ def validar_rut(rut: str | None, campo: str = "rut_emisor") -> ResultadoRegla:
             campo=campo,
             aprobada=False,
             severidad=SeveridadRegla.ERROR,
-            mensaje=f"Formato de RUT invalido: {rut}.",
+            mensaje=f"Formato de {etiqueta} inválido: {rut}.",
             valor_actual=rut,
             valor_sugerido=None,
         )
@@ -113,7 +136,7 @@ def validar_rut(rut: str | None, campo: str = "rut_emisor") -> ResultadoRegla:
             campo=campo,
             aprobada=True,
             severidad=SeveridadRegla.ERROR,
-            mensaje="RUT valido segun modulo 11.",
+            mensaje=f"{etiqueta} válido según módulo 11.",
             valor_actual=rut_actual,
             valor_sugerido=rut_sugerido,
         )
@@ -124,8 +147,8 @@ def validar_rut(rut: str | None, campo: str = "rut_emisor") -> ResultadoRegla:
         aprobada=False,
         severidad=SeveridadRegla.ERROR,
         mensaje=(
-            f"Digito verificador invalido para el RUT {rut_actual}. "
-            f"Valor sugerido: {rut_sugerido}."
+            f"Dígito verificador inválido para el {etiqueta} {_fmt_rut_legible(rut_actual)}. "
+            f"Valor sugerido: {_fmt_rut_legible(rut_sugerido)}."
         ),
         valor_actual=rut_actual,
         valor_sugerido=rut_sugerido,
@@ -180,8 +203,8 @@ def validar_iva(
         aprobada=False,
         severidad=SeveridadRegla.ERROR,
         mensaje=(
-            f"El IVA ({iva}) no coincide con el 19 % del neto ({neto}). "
-            f"Valor sugerido: {iva_esperado}."
+            f"El IVA ({_fmt_monto(iva)}) no coincide con el 19 % del neto ({_fmt_monto(neto)}). "
+            f"Valor sugerido: {_fmt_monto(iva_esperado)}."
         ),
         valor_actual=iva,
         valor_sugerido=iva_esperado,
@@ -225,7 +248,7 @@ def validar_total(
             campo="total",
             aprobada=True,
             severidad=SeveridadRegla.ERROR,
-            mensaje="Neto mas IVA coincide con el total.",
+            mensaje="Neto más IVA coincide con el total.",
             valor_actual=total,
             valor_sugerido=total_esperado,
         )
@@ -236,8 +259,8 @@ def validar_total(
         aprobada=False,
         severidad=SeveridadRegla.ERROR,
         mensaje=(
-            f"Neto ({neto}) + IVA ({iva}) = {total_esperado}, "
-            f"pero el total leido es {total}."
+            f"Neto ({_fmt_monto(neto)}) + IVA ({_fmt_monto(iva)}) = {_fmt_monto(total_esperado)}, "
+            f"pero el total leído es {_fmt_monto(total)}."
         ),
         valor_actual=total,
         valor_sugerido=total_esperado,
@@ -255,7 +278,7 @@ def validar_suma_items(
             campo="neto",
             aprobada=True,
             severidad=SeveridadRegla.ADVERTENCIA,
-            mensaje="Sin items para contrastar contra el neto.",
+            mensaje="Sin ítems para contrastar contra el neto.",
             valor_actual=neto,
             valor_sugerido=neto,
         )
@@ -272,7 +295,7 @@ def validar_suma_items(
             aprobada=False,
             severidad=SeveridadRegla.ADVERTENCIA,
             mensaje=(
-                f"Falta el monto neto; la suma de los items es {suma_items}."
+                f"Falta el monto neto; la suma de los ítems es {_fmt_monto(suma_items)}."
             ),
             valor_actual=None,
             valor_sugerido=suma_items,
@@ -284,7 +307,7 @@ def validar_suma_items(
             campo="neto",
             aprobada=True,
             severidad=SeveridadRegla.ADVERTENCIA,
-            mensaje="La suma de los items coincide con el neto.",
+            mensaje="La suma de los ítems coincide con el neto.",
             valor_actual=neto,
             valor_sugerido=suma_items,
         )
@@ -295,8 +318,8 @@ def validar_suma_items(
         aprobada=False,
         severidad=SeveridadRegla.ADVERTENCIA,
         mensaje=(
-            f"La suma de los items ({suma_items}) no coincide con el neto ({neto}). "
-            f"Valor sugerido para neto segun items: {suma_items}."
+            f"La suma de los ítems ({_fmt_monto(suma_items)}) no coincide con el neto ({_fmt_monto(neto)}). "
+            f"Valor sugerido para neto según ítems: {_fmt_monto(suma_items)}."
         ),
         valor_actual=neto,
         valor_sugerido=suma_items,

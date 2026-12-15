@@ -58,7 +58,12 @@ export function MetricasPage() {
         camposConDatos.length
       : null;
 
-  const datosGrafico = metricas.tiempo_por_semana.map((item) => ({
+  const usaAtencionEnGrafico = metricas.tiempo_atencion_por_semana.length > 0;
+  const serieSemanal = usaAtencionEnGrafico
+    ? metricas.tiempo_atencion_por_semana
+    : metricas.tiempo_por_semana;
+
+  const datosGrafico = serieSemanal.map((item) => ({
     semana: item.semana,
     tiempo_medio_min: item.tiempo_medio_min,
     etiqueta: formatDecimalCL(item.tiempo_medio_min, 1),
@@ -70,6 +75,11 @@ export function MetricasPage() {
     metricas.linea_base_min + 0.5,
     ...datosGrafico.map((d) => d.tiempo_medio_min + 0.5)
   );
+
+  const tiempoPrincipalMin =
+    metricas.tiempo_atencion_medio_min !== null
+      ? metricas.tiempo_atencion_medio_min
+      : metricas.tiempo_medio_min;
 
   return (
     <div className="metricas-wrap">
@@ -84,23 +94,34 @@ export function MetricasPage() {
       <div className="metricas-grid">
         <div>
           <h2 className="metricas-titular">
-            {metricas.tiempo_medio_min !== null
-              ? `Cada guía toma ${formatDecimalCL(metricas.tiempo_medio_min, 1)} minutos en vez de ${formatDecimalCL(metricas.linea_base_min, 1)}.`
-              : "Aún no hay documentos confirmados para medir tiempo."}
+            {tiempoPrincipalMin !== null
+              ? `Cada guía toma ${formatDecimalCL(tiempoPrincipalMin, 1)} minutos de atención en vez de ${formatDecimalCL(metricas.linea_base_min, 1)}.`
+              : "Aún no hay documentos confirmados para medir tiempo de atención."}
           </h2>
-          <p style={{ margin: "0 0 24px", color: "var(--texto-secundario)", maxWidth: 520 }}>
-            Tiempo medio desde que se sube hasta que se confirma, por semana. La meta es{" "}
-            {formatDecimalCL(metricas.meta_min, 1)} minutos o menos.
+          <p style={{ margin: "0 0 8px", color: "var(--texto-secundario)", maxWidth: 560 }}>
+            Tiempo de atención: desde que abres el documento por primera vez en revisión hasta que
+            lo confirmas. La meta es {formatDecimalCL(metricas.meta_min, 1)} minutos o menos.
           </p>
+          {metricas.tiempo_medio_min !== null && (
+            <p style={{ margin: "0 0 22px", color: "var(--texto-apagado)", fontSize: 13 }}>
+              Tiempo total desde la subida hasta la confirmación:{" "}
+              <strong className="mono" style={{ color: "var(--texto-secundario)" }}>
+                {formatDecimalCL(metricas.tiempo_medio_min, 1)} min
+              </strong>
+              {!usaAtencionEnGrafico && " (mostrado mientras se registran aperturas en revisión)"}.
+            </p>
+          )}
 
           <div
+            className="metricas-chart-box"
             style={{
               width: "100%",
               height: 320,
               backgroundColor: "rgba(22, 32, 44, 0.45)",
               border: "1px solid var(--border-sutil)",
               borderRadius: 10,
-              padding: "20px 16px 10px 4px",
+              padding: "20px 12px 10px 4px",
+              overflow: "hidden",
             }}
           >
             {datosGrafico.length === 0 ? (
@@ -147,7 +168,7 @@ export function MetricasPage() {
                     }}
                     formatter={(value: number) => [
                       `${formatDecimalCL(Number(value), 2)} min`,
-                      "Tiempo medio",
+                      usaAtencionEnGrafico ? "Tiempo de atención" : "Tiempo desde subida",
                     ]}
                   />
                   <ReferenceLine
@@ -156,10 +177,10 @@ export function MetricasPage() {
                     strokeDasharray="6 5"
                     strokeWidth={2}
                     label={{
-                      value: `Línea base, digitación manual: ${formatDecimalCL(metricas.linea_base_min, 1)} min`,
+                      value: `Línea base: ${formatDecimalCL(metricas.linea_base_min, 1)} min`,
                       position: "insideTopRight",
                       fill: "#e86b5a",
-                      fontSize: 12,
+                      fontSize: 11,
                     }}
                   />
                   <ReferenceLine
@@ -171,7 +192,7 @@ export function MetricasPage() {
                       value: `Meta: ${formatDecimalCL(metricas.meta_min, 1)} min`,
                       position: "insideTopRight",
                       fill: "#62c49b",
-                      fontSize: 12,
+                      fontSize: 11,
                     }}
                   />
                   <Bar
@@ -203,7 +224,7 @@ export function MetricasPage() {
               <span style={{ color: "var(--texto-secundario)", fontSize: 14 }}>meta 95 %</span>
             </div>
             <div style={{ color: "var(--texto-secundario)", fontSize: 13, marginTop: 2 }}>
-              Datos que la IA leyó bien sin corrección
+              Exactitud de lectura de la IA (sin errores de proveedor)
             </div>
           </div>
 
@@ -222,7 +243,7 @@ export function MetricasPage() {
 
           <div>
             <h3 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 700 }}>
-              Exactitud por dato
+              Exactitud de lectura de la IA por dato
             </h3>
             {metricas.correcciones_por_campo_critico.map((item) => {
               const pct = item.exactitud_ia_porcentaje;
@@ -232,7 +253,10 @@ export function MetricasPage() {
                   <span style={{ color: "var(--texto-secundario)", fontSize: 13 }}>
                     {nombreCampoLegible(item.campo)}
                   </span>
-                  <div className="exactitud-track" title={`Corregidos: ${item.corregidos}/${item.total}`}>
+                  <div
+                    className="exactitud-track"
+                    title={`Errores de lectura IA: ${item.corregidos}/${item.total} (errores de documento excluidos: ${item.errores_documento})`}
+                  >
                     <div
                       className={`exactitud-fill${bajoMeta ? " bajo-meta" : ""}`}
                       style={{ width: `${pct ?? 0}%` }}
@@ -254,13 +278,43 @@ export function MetricasPage() {
               );
             })}
             <p style={{ margin: "12px 0 0", fontSize: 12, color: "var(--texto-apagado)" }}>
-              La marca vertical indica la meta de 95 % de campos sin corrección manual.
+              Excluye correcciones por error del documento del proveedor y documentos rechazados.
+              La marca vertical indica la meta de 95 %.
             </p>
           </div>
         </div>
       </div>
 
       <div className="metricas-cards-inf">
+        <div className="metrica-card">
+          <div style={{ fontSize: 12.5, color: "var(--texto-secundario)" }}>
+            Errores de proveedor detectados
+          </div>
+          <div
+            className="mono"
+            style={{
+              fontSize: 24,
+              fontWeight: 700,
+              marginTop: 6,
+              color:
+                metricas.errores_proveedor.total_detectados > 0
+                  ? "var(--coral)"
+                  : "var(--texto-principal)",
+            }}
+          >
+            {metricas.errores_proveedor.total_detectados}
+          </div>
+          <div style={{ fontSize: 12, color: "var(--texto-apagado)", marginTop: 6 }}>
+            Total: {metricas.errores_proveedor.por_regla.total} · IVA:{" "}
+            {metricas.errores_proveedor.por_regla.iva} · RUT:{" "}
+            {metricas.errores_proveedor.por_regla.rut}
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--texto-apagado)", marginTop: 4 }}>
+            Rechazados: {metricas.errores_proveedor.documentos_rechazados} · Corregidos:{" "}
+            {metricas.errores_proveedor.documentos_corregidos}
+          </div>
+        </div>
+
         <div className="metrica-card">
           <div style={{ fontSize: 12.5, color: "var(--texto-secundario)" }}>
             Costo medio por documento
@@ -301,7 +355,8 @@ export function MetricasPage() {
           </div>
           <div style={{ fontSize: 12, color: "var(--texto-apagado)", marginTop: 6 }}>
             Por revisar: {metricas.por_estado.por_revisar ?? 0} · Listos:{" "}
-            {metricas.por_estado.listo ?? 0} · Error: {metricas.por_estado.error ?? 0}
+            {metricas.por_estado.listo ?? 0} · Rechazados: {metricas.por_estado.rechazado ?? 0} ·
+            Error: {metricas.por_estado.error ?? 0}
           </div>
         </div>
       </div>
