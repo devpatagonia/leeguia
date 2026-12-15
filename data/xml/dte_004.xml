@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DTE version="1.0" xmlns="http://www.sii.cl/SiiDte">
+  <Documento ID="DTE_33_87889">
+    <Encabezado>
+      <IdDoc>
+        <TipoDTE>33</TipoDTE>
+        <Folio>87889</Folio>
+        <FchEmis>2026-01-19</FchEmis>
+      </IdDoc>
+      <Emisor>
+        <RUTEmisor>77357913-K</RUTEmisor>
+        <RznSoc>Fijaciones y Pernos San Pedro SpA</RznSoc>
+        <GiroEmis>Venta al por mayor de pernos, clavos y anclajes</GiroEmis>
+        <DirOrigen>Av. Pedro Aguirre Cerda 980</DirOrigen>
+        <CmnaOrigen>San Pedro de la Paz</CmnaOrigen>
+      </Emisor>
+      <Receptor>
+        <RUTRecep>76854019-5</RUTRecep>
+        <RznSocRecep>Comercial Ñandú SpA</RznSocRecep>
+        <GiroRecep>Distribucion de materiales de ferreteria y construccion</GiroRecep>
+        <DirRecep>Av. Alemania 1245</DirRecep>
+        <CmnaRecep>Los Angeles</CmnaRecep>
+      </Receptor>
+      <Totales>
+        <MntNeto>716750</MntNeto>
+        <TasaIVA>19</TasaIVA>
+        <IVA>136182</IVA>
+        <MntTotal>852932</MntTotal>
+      </Totales>
+    </Encabezado>
+    <Detalle>
+      <NroLinDet>1</NroLinDet>
+      <NmbItem>Adhesivo ceramico doble accion 25 kg</NmbItem>
+      <QtyItem>22</QtyItem>
+      <PrcItem>6650</PrcItem>
+      <MontoItem>146300</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>2</NroLinDet>
+      <NmbItem>Carretilla concretera 90 L rueda maciza</NmbItem>
+      <QtyItem>3</QtyItem>
+      <PrcItem>53800</PrcItem>
+      <MontoItem>161400</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>3</NroLinDet>
+      <NmbItem>Malla Acma C-92 2,6 x 5 m</NmbItem>
+      <QtyItem>7</QtyItem>
+      <PrcItem>33150</PrcItem>
+      <MontoItem>232050</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>4</NroLinDet>
+      <NmbItem>Cemento Portland especial saco 25 kg</NmbItem>
+      <QtyItem>31</QtyItem>
+      <PrcItem>4400</PrcItem>
+      <MontoItem>136400</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>5</NroLinDet>
+      <NmbItem>Pino dimensionado 2x4x3,2 m</NmbItem>
+      <QtyItem>14</QtyItem>
+      <PrcItem>2900</PrcItem>
+      <MontoItem>40600</MontoItem>
+    </Detalle>
+  </Documento>
+</DTE>

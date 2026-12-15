@@ -1,0 +1,207 @@
+{
+  "semilla": 20261215,
+  "conjunto": "xml",
+  "total_documentos": 5,
+  "documentos": [
+    {
+      "archivo": "dte_001.xml",
+      "formato": "xml",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76456780-3",
+      "razon_social_emisor": "Barraca de Fierro Coronel S.A.",
+      "folio": "83563",
+      "fecha_emision": "2026-02-19",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 12.0,
+          "monto": 180000
+        },
+        {
+          "descripcion": "Grava chancada 3/4 m3",
+          "cantidad": 2.0,
+          "monto": 75900
+        },
+        {
+          "descripcion": "Perfil metalcon estructural 60x38x6 m",
+          "cantidad": 16.0,
+          "monto": 140800
+        }
+      ],
+      "neto": 396700,
+      "iva": 75373,
+      "total": 472073,
+      "documento_origen": "doc_021.jpg"
+    },
+    {
+      "archivo": "dte_002.xml",
+      "formato": "xml",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "desenfoque",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77890125-0",
+      "razon_social_emisor": "Insumos de Obra Santa Barbara SpA",
+      "folio": "18198",
+      "fecha_emision": "2026-07-04",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Plancha zinc acanalada 0,35 mm x 3,66 m",
+          "cantidad": 40.0,
+          "monto": 406000
+        },
+        {
+          "descripcion": "Tubo PVC sanitario 110 mm x 6 m",
+          "cantidad": 14.0,
+          "monto": 188300
+        },
+        {
+          "descripcion": "Tornillo drywall 6x1 caja 500 un",
+          "cantidad": 7.0,
+          "monto": 53550
+        },
+        {
+          "descripcion": "Clavos corrientes 3 pulgadas bolsa 5 kg",
+          "cantidad": 6.0,
+          "monto": 63600
+        },
+        {
+          "descripcion": "Carretilla concretera 90 L rueda maciza",
+          "cantidad": 5.0,
+          "monto": 243000
+        }
+      ],
+      "neto": 954450,
+      "iva": 181346,
+      "total": 1135796,
+      "documento_origen": "doc_022.jpg"
+    },
+    {
+      "archivo": "dte_003.xml",
+      "formato": "xml",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "rotacion",
+        "sombra"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76246810-7",
+      "razon_social_emisor": "Aislaciones y Cubiertas Chiguayante Ltda.",
+      "folio": "59299",
+      "fecha_emision": "2026-06-17",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Ladrillo fiscal cocido unidad",
+          "cantidad": 21.0,
+          "monto": 8820
+        },
+        {
+          "descripcion": "Alambre recocido N 18 rollo 5 kg",
+          "cantidad": 10.0,
+          "monto": 136000
+        },
+        {
+          "descripcion": "Bisagra acero pomel 3,5 pulgadas par",
+          "cantidad": 25.0,
+          "monto": 86250
+        }
+      ],
+      "neto": 231070,
+      "iva": 43903,
+      "total": 274973,
+      "documento_origen": "doc_023.jpg"
+    },
+    {
+      "archivo": "dte_004.xml",
+      "formato": "xml",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "77357913-K",
+      "razon_social_emisor": "Fijaciones y Pernos San Pedro SpA",
+      "folio": "87889",
+      "fecha_emision": "2026-01-19",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Adhesivo ceramico doble accion 25 kg",
+          "cantidad": 22.0,
+          "monto": 146300
+        },
+        {
+          "descripcion": "Carretilla concretera 90 L rueda maciza",
+          "cantidad": 3.0,
+          "monto": 161400
+        },
+        {
+          "descripcion": "Malla Acma C-92 2,6 x 5 m",
+          "cantidad": 7.0,
+          "monto": 232050
+        },
+        {
+          "descripcion": "Cemento Portland especial saco 25 kg",
+          "cantidad": 31.0,
+          "monto": 136400
+        },
+        {
+          "descripcion": "Pino dimensionado 2x4x3,2 m",
+          "cantidad": 14.0,
+          "monto": 40600
+        }
+      ],
+      "neto": 716750,
+      "iva": 136182,
+      "total": 852932,
+      "documento_origen": "doc_024.pdf"
+    },
+    {
+      "archivo": "dte_005.xml",
+      "formato": "xml",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76123456-0",
+      "razon_social_emisor": "Aridos y Maderas Quilleco Ltda.",
+      "folio": "92010",
+      "fecha_emision": "2026-01-31",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Pino dimensionado 2x4x3,2 m",
+          "cantidad": 28.0,
+          "monto": 85400
+        },
+        {
+          "descripcion": "Carretilla concretera 90 L rueda maciza",
+          "cantidad": 6.0,
+          "monto": 364200
+        },
+        {
+          "descripcion": "Bloque hormigon 14x19x39 cm",
+          "cantidad": 18.0,
+          "monto": 19800
+        }
+      ],
+      "neto": 469400,
+      "iva": 89186,
+      "total": 558586,
+      "documento_origen": "doc_025.jpg"
+    }
+  ]
+}

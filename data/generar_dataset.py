@@ -19,6 +19,7 @@ import math
 from pathlib import Path
 import random
 import sys
+import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -1092,13 +1093,67 @@ def _guardar_clave(carpeta: Path, conjunto: str, semilla: int, registros: list[d
     )
 
 
+def _construir_xml_dte(doc: dict) -> str:
+    """Construye un XML de DTE estilo SII coherente con un documento sintetico."""
+    prov: ProveedorFicticio = doc["proveedor"]
+    tipo_dte = "52" if doc["tipo_documento"] == "guia_despacho" else "33"
+
+    dte = ET.Element("DTE", version="1.0", xmlns="http://www.sii.cl/SiiDte")
+    nodo_doc = ET.SubElement(dte, "Documento", ID=f"DTE_{tipo_dte}_{doc['folio']}")
+
+    encabezado = ET.SubElement(nodo_doc, "Encabezado")
+
+    id_doc = ET.SubElement(encabezado, "IdDoc")
+    ET.SubElement(id_doc, "TipoDTE").text = tipo_dte
+    ET.SubElement(id_doc, "Folio").text = str(doc["folio"])
+    ET.SubElement(id_doc, "FchEmis").text = str(doc["fecha_emision"])
+    if tipo_dte == "52":
+        ET.SubElement(id_doc, "IndTraslado").text = "1"
+
+    emisor = ET.SubElement(encabezado, "Emisor")
+    ET.SubElement(emisor, "RUTEmisor").text = doc["rut_emisor"]
+    ET.SubElement(emisor, "RznSoc").text = prov.razon_social
+    ET.SubElement(emisor, "GiroEmis").text = prov.giro
+    ET.SubElement(emisor, "DirOrigen").text = prov.direccion
+    ET.SubElement(emisor, "CmnaOrigen").text = prov.comuna
+
+    receptor = ET.SubElement(encabezado, "Receptor")
+    ET.SubElement(receptor, "RUTRecep").text = doc["rut_receptor"]
+    ET.SubElement(receptor, "RznSocRecep").text = RECEPTOR_INFO["razon_social"]
+    ET.SubElement(receptor, "GiroRecep").text = RECEPTOR_INFO["giro"]
+    ET.SubElement(receptor, "DirRecep").text = RECEPTOR_INFO["direccion"]
+    ET.SubElement(receptor, "CmnaRecep").text = RECEPTOR_INFO["comuna"]
+
+    totales = ET.SubElement(encabezado, "Totales")
+    ET.SubElement(totales, "MntNeto").text = str(doc["neto"])
+    ET.SubElement(totales, "TasaIVA").text = "19"
+    ET.SubElement(totales, "IVA").text = str(doc["iva"])
+    ET.SubElement(totales, "MntTotal").text = str(doc["total"])
+
+    for nro, item in enumerate(doc["items"], start=1):
+        det = ET.SubElement(nodo_doc, "Detalle")
+        ET.SubElement(det, "NroLinDet").text = str(nro)
+        ET.SubElement(det, "NmbItem").text = item["descripcion"]
+        cant_val = item["cantidad"]
+        ET.SubElement(det, "QtyItem").text = (
+            str(int(cant_val)) if float(cant_val).is_integer() else f"{cant_val:.1f}"
+        )
+        ET.SubElement(det, "PrcItem").text = str(round(item["monto"] / cant_val))
+        ET.SubElement(det, "MontoItem").text = str(item["monto"])
+
+    ET.indent(dte, space="  ")
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(
+        dte, encoding="unicode"
+    )
+
+
 def generar_dataset(
     dir_salida: Path,
     semilla: int = SEMILLA_DEFECTO,
     cantidad_base: int = 20,
     cantidad_prueba: int = 30,
 ) -> dict[str, int]:
-    """Genera los conjuntos base/, prueba/ y dificil/ con sus archivos clave.json."""
+    """Genera los conjuntos base/, prueba/, dificil/ y 5 XML de ejemplo en xml/."""
     rng = random.Random(semilla)
     folios_usados: set[str] = set()
 
@@ -1108,14 +1163,19 @@ def generar_dataset(
     dir_base = dir_salida / "base"
     dir_prueba = dir_salida / "prueba"
     dir_dificil = dir_salida / "dificil"
-    for carpeta in (dir_base, dir_prueba, dir_dificil):
+    dir_xml = dir_salida / "xml"
+    for carpeta in (dir_base, dir_prueba, dir_dificil, dir_xml):
         carpeta.mkdir(parents=True, exist_ok=True)
         for viejo in carpeta.glob("doc_*.*"):
+            viejo.unlink()
+        for viejo in carpeta.glob("dte_*.xml"):
             viejo.unlink()
 
     claves_base: list[dict] = []
     claves_prueba: list[dict] = []
     claves_dificil: list[dict] = []
+    claves_xml: list[dict] = []
+    docs_para_xml: list[dict] = []
 
     total_estandar = cantidad_base + cantidad_prueba
     pdfs_generados = 0
@@ -1146,6 +1206,18 @@ def generar_dataset(
             claves_base.append(registro)
         else:
             claves_prueba.append(registro)
+            if len(docs_para_xml) < 5:
+                docs_para_xml.append(doc)
+
+    # 5 XML de ejemplo en data/xml/ coherentes con los 5 primeros documentos de prueba/
+    for idx_xml, doc_orig in enumerate(docs_para_xml, start=1):
+        nombre_xml = f"dte_{idx_xml:03d}.xml"
+        (dir_xml / nombre_xml).write_text(_construir_xml_dte(doc_orig), encoding="utf-8")
+        reg_xml = _registro_clave(doc_orig)
+        reg_xml["archivo"] = nombre_xml
+        reg_xml["formato"] = "xml"
+        reg_xml["documento_origen"] = doc_orig["archivo"]
+        claves_xml.append(reg_xml)
 
     # Subconjunto dificil: 10 documentos nuevos con degradaciones exigentes pero legibles
     for offset, (categoria, degrads) in enumerate(PERFILES_DIFICIL, start=1):
@@ -1175,11 +1247,13 @@ def generar_dataset(
     _guardar_clave(dir_base, "base", semilla, claves_base)
     _guardar_clave(dir_prueba, "prueba", semilla, claves_prueba)
     _guardar_clave(dir_dificil, "dificil", semilla, claves_dificil)
+    _guardar_clave(dir_xml, "xml", semilla, claves_xml)
 
     return {
         "base": len(claves_base),
         "prueba": len(claves_prueba),
         "dificil": len(claves_dificil),
+        "xml": len(claves_xml),
         "total": len(claves_base) + len(claves_prueba) + len(claves_dificil),
         "pdfs": pdfs_generados,
     }
@@ -1207,8 +1281,8 @@ def main() -> None:
     print(
         f"Dataset sintetico generado en {args.salida} (semilla={args.semilla}): "
         f"{resumen['base']} en base/, {resumen['prueba']} en prueba/, "
-        f"{resumen['dificil']} en dificil/ "
-        f"(total={resumen['total']}, PDFs={resumen['pdfs']}, "
+        f"{resumen['dificil']} en dificil/, {resumen['xml']} XML en xml/ "
+        f"(total imagenes/PDF={resumen['total']}, PDFs={resumen['pdfs']}, "
         f"RUT receptor={RECEPTOR_INFO['rut_normalizado']})."
     )
 

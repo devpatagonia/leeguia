@@ -8,7 +8,7 @@ Principio de diseno: **la IA lee y las reglas verifican.**
 
 - PostgreSQL 16 (Docker, proyecto `leeguia`): puerto del host `5433` (interno `5432`).
 - API FastAPI: `8001`.
-- Frontend (en etapas siguientes): `5173`.
+- Frontend (CORS habilitado): `5173` (`http://localhost:5173`).
 
 ## Estructura actual del proyecto
 
@@ -24,17 +24,21 @@ leeguia_software/
     alembic.ini
     pytest.ini
     requirements.txt
+    seed.py             # crea la usuaria demo Ana Rios desde .env
     alembic/
       env.py
       versions/
         0001_esquema_inicial.py
         0002_agregar_costo_usd.py
+        0003_agregar_proveedor_ia.py
     app/
       main.py
       config.py
       db.py
       models.py
       schemas.py
+      auth.py
+      xml_dte.py
       normalizacion.py
       preprocesamiento.py
       reglas.py
@@ -45,19 +49,27 @@ leeguia_software/
           gemini.py
           openrouter.py
       routers/
+        auth.py
+        documentos.py
+        metricas.py
         extraccion.py
     tests/
+      conftest.py
+      test_aislamiento.py
       test_reglas.py
       test_normalizacion.py
       test_preprocesamiento.py
+      test_xml_dte.py
       test_extraccion.py
       test_openrouter.py
       test_evaluacion.py
+      test_api_flujo.py
   data/
     generar_dataset.py
     base/               # 20 documentos sinteticos + clave.json
     prueba/             # 30 documentos sinteticos + clave.json
     dificil/            # 10 documentos dificiles + clave.json
+    xml/                # 5 DTE XML de ejemplo del SII + clave.json
   eval/
     evaluar.py
     resultados/         # reportes <modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.csv y .md
@@ -75,38 +87,47 @@ leeguia_software/
 
 Todos los comandos siguientes se ejecutan desde PowerShell en la raiz del repositorio (`C:\leeguia_software`).
 
-### 1. Crear el archivo de variables de entorno
+### 1. Crear y completar el archivo `.env`
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Abre `.env` y configura el proveedor principal y, opcionalmente, el respaldo:
+Abre `.env` y configura las credenciales de autenticacion, usuaria demo y proveedor de IA:
 
 ```dotenv
+# Base de datos
+DATABASE_URL=postgresql+psycopg://leeguia:leeguia_dev@localhost:5433/leeguia
+
+# Autenticacion y usuaria demo (backend/seed.py)
+JWT_SECRET=genera_una_clave_larga_y_aleatoria_aqui
+JWT_EXP_MINUTOS=480
+SEED_EMAIL=ana.rios@comercialnandu.cl
+SEED_PASSWORD=tu_contrasena_demo_segura
+
 # Proveedor principal y respaldo opcional (gemini | openrouter)
-PROVEEDOR_IA=gemini
-PROVEEDOR_IA_RESPALDO=
+PROVEEDOR_IA=openrouter
+PROVEEDOR_IA_RESPALDO=gemini
 
 # Google Gemini directo
-GEMINI_API_KEY=tu_clave_real_de_gemini
+GEMINI_API_KEY=tu_clave_gemini
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_MODEL_RESPALDO=
 GEMINI_TIMEOUT_S=30
 
 # OpenRouter (API compatible con OpenAI)
-OPENROUTER_API_KEY=
+OPENROUTER_API_KEY=tu_clave_openrouter
 OPENROUTER_MODEL=google/gemini-3.5-flash-lite
 OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 
 # Tipo de cambio para reporte de costos en CLP
 USD_CLP=950
+
+# CORS
+CORS_ORIGINS=http://localhost:5173
 ```
 
-- `PROVEEDOR_IA_RESPALDO` (opcional: `gemini` u `openrouter`) permite respaldo entre proveedores: si el proveedor principal agota los intentos por `503` o `timeout`, el extractor intenta una vez con el respaldo y registra en los metadatos que proveedor y modelo respondieron finalmente.
-- Si usas `PROVEEDOR_IA=gemini` sin `PROVEEDOR_IA_RESPALDO`, tambien puedes configurar `GEMINI_MODEL_RESPALDO` para respaldo entre modelos dentro de Gemini.
-- OpenRouter informa el costo por llamada en `usage.cost` (registrado en `costo_usd`); Gemini directo devuelve `costo_usd: null`.
-- Nunca subas `.env` al repositorio ni escribas claves en el codigo fuente.
+Nunca subas `.env` al repositorio ni escribas claves en el codigo fuente.
 
 ### 2. Levantar PostgreSQL 16 con Docker Compose
 
@@ -121,18 +142,12 @@ El contenedor `leeguia_postgres` queda escuchando en `localhost:5433` con el pro
 
 ```powershell
 python -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 .\.venv\Scripts\Activate.ps1
 pip install -r backend\requirements.txt
 ```
 
-Si PowerShell bloquea la ejecucion del script de activacion, habilitalo para la sesion y vuelve a activar:
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
-.\.venv\Scripts\Activate.ps1
-```
-
-### 4. Ejecutar las migraciones con Alembic
+### 4. Ejecutar las migraciones de Alembic
 
 Con PostgreSQL levantado y el entorno virtual activo:
 
@@ -142,23 +157,19 @@ alembic upgrade head
 Set-Location ..
 ```
 
-Esto aplica el esquema inicial (`usuarios`, `documentos`, `campos`, `items`, `correcciones`) y agrega la columna `costo_usd` en `documentos`.
+Esto crea y actualiza las tablas `usuarios`, `documentos` (incluyendo `proveedor_ia`, `modelo_ia`, `version_prompt`, `tokens_entrada`, `tokens_salida`, `latencia_ms` y `costo_usd`), `campos`, `items` y `correcciones`.
 
-### 5. Ejecutar las pruebas unitarias
+### 5. Crear la usuaria demo (Ana Rios)
 
-Con el entorno virtual activo:
+Con las migraciones aplicadas y `SEED_EMAIL` / `SEED_PASSWORD` configurados en `.env`:
 
 ```powershell
-Set-Location backend
-pytest -v
-Set-Location ..
+python backend\seed.py
 ```
 
-Las pruebas cubren reglas deterministas (RUT modulo 11, IVA 19 %, neto + IVA = total, suma de items), normalizacion en el backend (RUT, montos y fechas), conversion de PDF a imagen con PyMuPDF, proveedores Gemini y OpenRouter (simulado sin llamadas reales), respaldo entre proveedores, timeouts, endpoint `POST /extraer-prueba` y script de evaluacion con costos.
+El script es idempotente: crea a **Ana Rios** (Comercial Nandu SpA, rol `administracion`) o actualiza su hash Argon2 si ya existe. El campo `acepto_privacidad_en` se registra automaticamente en su primer inicio de sesion.
 
 ### 6. Levantar el servidor FastAPI en el puerto 8001
-
-Desde `backend/` (con el entorno virtual activo):
 
 ```powershell
 Set-Location backend
@@ -167,75 +178,63 @@ uvicorn app.main:app --reload --port 8001
 
 Verifica que la API responde en `http://localhost:8001/health`.
 
-### 7. Probar el endpoint POST /extraer-prueba (imagen o PDF)
+### 7. Probar el flujo completo desde `http://localhost:8001/docs`
 
-1. Abre `http://localhost:8001/docs` en el navegador.
-2. Despliega `POST /extraer-prueba` y haz clic en **Try it out**.
-3. Selecciona una imagen (`JPEG`, `PNG`, `WEBP`) o un archivo `PDF` de una guia de despacho o factura en el campo `archivo`. Si envias un PDF, el backend convierte la primera pagina a PNG con PyMuPDF antes de llamar al proveedor de IA.
-4. Haz clic en **Execute**.
+1. Abre `http://localhost:8001/docs`.
+2. **Iniciar sesion**: despliega `POST /auth/login`, haz clic en **Try it out**, envia `{"email": "<tu SEED_EMAIL>", "password": "<tu SEED_PASSWORD>"}` y copia el valor de `access_token` (en este primer login se registra `acepto_privacidad_en`).
+3. **Autorizar en Swagger UI**: haz clic en el boton **Authorize** (arriba a la derecha), pega el `access_token` en el campo Bearer y presiona **Authorize**.
+4. **Verificar sesion**: ejecuta `GET /auth/me`.
+5. **Subir un documento con IA**: ejecuta `POST /documentos` subiendo una imagen o PDF (por ejemplo `data\prueba\doc_021.jpg` o `data\prueba\doc_024.pdf`). La API guarda el original en `uploads/`, extrae con el proveedor configurado (con respaldo y reintentos), aplica reglas y guarda documento, campos e items.
+6. **Importar un XML del SII sin IA**: ejecuta `POST /documentos/xml` subiendo `data\xml\dte_001.xml`. Queda con confianza `100` y costo `0`.
+7. **Consultar historial y detalle**:
+   - `GET /documentos` con filtros opcionales (`q`, `estado`, `fecha_desde`, `fecha_hasta`, `pagina`, `por_pagina`).
+   - `GET /documentos/{id}` para ver campos, items, reglas e historial de correcciones.
+   - `GET /documentos/{id}/archivo` para descargar el archivo original.
+8. **Corregir un campo (si hace falta)**: ejecuta `PUT /documentos/{id}/campos/{nombre}` con `{"valor": ...}`. Registra la correccion y vuelve a aplicar las reglas.
+9. **Validar el documento**: ejecuta `PUT /documentos/{id}/validar`. Si alguna regla de severidad `error` falla, lo rechaza con HTTP `400`; si todo cuadra, copia `valor_ia` a `valor_final` en los campos no corregidos, registra `validado_en` y deja el estado `validado`.
+10. **Exportar CSV y revisar metricas**:
+    - `GET /documentos/exportar.csv` descarga los documentos validados segun los filtros.
+    - `GET /metricas` devuelve tiempo medio vs linea base (`4,5 min`) y meta (`1,5 min`), desglose semanal, horas ahorradas estimadas, porcentaje de campos corregidos por campo critico, costos en USD y CLP, y conteo por estado y origen (`ia` vs `xml`).
+11. **Endpoint de prueba sin persistencia**: `POST /extraer-prueba` sigue disponible para probar una imagen o PDF sin guardar en base de datos.
 
-Antes de aplicar las reglas y devolver la respuesta, el backend normaliza RUT a `12345678-9`, montos a enteros y fechas a `YYYY-MM-DD`. Los metadatos incluyen `proveedor`, `modelo_ia`, `version_prompt`, `latencia_ms`, `tokens_entrada`, `tokens_salida`, `costo_usd` y `uso_respaldo`. Ante un timeout, el endpoint corta la peticion y responde `504` con `{"estado": "error", "motivo": "..."}`.
+## Ejecutar las pruebas unitarias e integrales
 
-Tambien puedes probarlo desde PowerShell con `curl.exe`:
+Con PostgreSQL levantado en el puerto `5433` y el entorno virtual activo:
 
 ```powershell
-curl.exe -X POST "http://localhost:8001/extraer-prueba" -F "archivo=@C:\leeguia_software\data\prueba\doc_021.jpg;type=image/jpeg"
-curl.exe -X POST "http://localhost:8001/extraer-prueba" -F "archivo=@C:\leeguia_software\data\prueba\doc_024.pdf;type=application/pdf"
+Set-Location backend
+pytest -v
+Set-Location ..
 ```
 
-## Generar el dataset sintetico
+- Las pruebas nunca leen el `.env` real ni salen a internet (`conftest.py` limpia variables de entorno, desactiva `env_file` y bloquea `httpx`, `httpx2` y sockets externos).
+- Las pruebas de endpoints usan una base separada `leeguia_test` en el mismo contenedor PostgreSQL (creada automaticamente si no existe) y nunca tocan la base `leeguia`.
 
-El generador crea 60 documentos sinteticos reproducibles con semilla fija (`20261215`), proveedores ficticios del Biobio con RUT validos por modulo 11, receptor Comercial Nandu SpA (`76854019-5`), 3 plantillas distintas y degradaciones realistas:
+## Generar el dataset sintetico (imagenes, PDF y XML)
+
+El generador crea de forma reproducible (semilla `20261215`) los cuatro conjuntos con RUT receptor `76854019-5` (Comercial Nandu SpA):
 
 - `data/base/`: 20 documentos (incluye 3 PDF) y `clave.json`.
 - `data/prueba/`: 30 documentos (incluye 5 PDF) y `clave.json`.
-- `data/dificil/`: 10 documentos exigentes pero legibles (3 con desenfoque fuerte, 2 a 600 px de ancho, 2 con perspectiva de foto de celular sobre mesa, 2 con mancha o pliegue sobre un monto y 1 con el total parcialmente cortado en el borde) y `clave.json`.
-
-Desde la raiz del proyecto con el entorno virtual activo:
+- `data/dificil/`: 10 documentos exigentes pero legibles y `clave.json`.
+- `data/xml/`: 5 XML de DTE del SII coherentes con el dataset y `clave.json`.
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
 python data\generar_dataset.py
 ```
 
 ## Correr la evaluacion del modelo
 
-El script `eval/evaluar.py` recorre `data/prueba/` o `data/dificil/`, extrae cada documento usando el mismo extractor del backend (incluyendo conversion de PDF, normalizacion, reintentos y respaldo) y compara los 6 campos criticos (`rut_emisor`, `folio`, `fecha_emision`, `neto`, `iva`, `total`) contra `clave.json`.
-
-Opciones disponibles:
-
-- `--proveedor`: `gemini` u `openrouter` (por defecto usa `PROVEEDOR_IA` de `.env`).
-- `--conjunto`: `prueba` o `dificil` (por defecto `prueba`).
-- `--archivos`: lista de nombres de archivo especificos para re-evaluar solo esos casos.
-- `--modelo`: nombre del modelo (por defecto usa `GEMINI_MODEL` u `OPENROUTER_MODEL` segun el proveedor).
-- `--pausa`: pausa en segundos entre llamadas a la API (por defecto `5`).
-- `--max-intentos`: maximo de intentos en el proveedor principal por documento (por defecto `3`). Reintenta ante `429`, `500`, `502`, `503` y `timeout` con espera creciente; si agota intentos por `503` o `timeout`, intenta una vez con el respaldo configurado.
-- `--timeout`: timeout por llamada en segundos (por defecto `GEMINI_TIMEOUT_S`, valor `30`).
-- `--limite`: limita la cantidad de documentos a evaluar.
-
-Ejemplos en PowerShell:
-
 ```powershell
-# Evaluar con Gemini directo sobre prueba
-python eval\evaluar.py --proveedor gemini --conjunto prueba --pausa 5
-
-# Evaluar con OpenRouter sobre prueba y medir costos USD/CLP
+# Evaluar con OpenRouter sobre prueba o dificil
 python eval\evaluar.py --proveedor openrouter --conjunto prueba --pausa 2
-
-# Evaluar el conjunto dificil con OpenRouter
 python eval\evaluar.py --proveedor openrouter --conjunto dificil --pausa 2
 
-# Repetir solo algunos documentos especificos
-python eval\evaluar.py --proveedor openrouter --conjunto prueba --archivos doc_024.pdf doc_031.jpg --max-intentos 3
+# Evaluar con Gemini directo o repetir archivos puntuales
+python eval\evaluar.py --proveedor gemini --conjunto prueba --archivos doc_024.pdf doc_031.jpg --max-intentos 3
 ```
 
-Cada documento se escribe de forma incremental en `eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.csv` apenas termina, mostrando la hora local de cada llamada. Al concluir, genera el resumen en `eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.md` separando:
-
-- Disponibilidad (% que respondio dentro de los intentos), documentos que necesitaron reintento y total de reintentos por tipo (`503`, `502`, `429`, `timeout`, `500`).
-- Exactitud por campo, exactitud global y % de documentos completos calculados unicamente sobre los documentos que respondieron.
-- Exactitud de campos con confianza >= 80 frente a < 80.
-- Latencia media, mediana (p50) y p95, ademas de tokens medios.
-- Costo medio por documento, costo total y costo estimado por 1.000 documentos en USD y CLP (segun `USD_CLP`).
+Los resultados se guardan de forma incremental en `eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.csv` y su resumen en `.md` (disponibilidad, reintentos por tipo, exactitud sobre respondidos, latencia media/mediana/p95 y costos en USD y CLP).
 
 ## Detener los servicios
 

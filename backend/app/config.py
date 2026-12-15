@@ -20,6 +20,12 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://leeguia:leeguia_dev@localhost:5433/leeguia"
 
+    # Autenticacion y seed
+    jwt_secret: SecretStr = SecretStr("")
+    jwt_exp_minutos: int = Field(default=480, gt=0)
+    seed_email: str = "ana.rios@comercialnandu.cl"
+    seed_password: SecretStr = SecretStr("")
+
     # Proveedores de IA
     proveedor_ia: Literal["gemini", "openrouter"] = "gemini"
     proveedor_ia_respaldo: Literal["", "gemini", "openrouter"] = ""
@@ -43,6 +49,18 @@ class Settings(BaseSettings):
     api_port: int = 8001
     upload_dir: str = "uploads"
     umbral_confianza: int = 80
+    cors_origins: str = "http://localhost:5173"
+
+    @property
+    def lista_cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def upload_path(self) -> Path:
+        ruta = Path(self.upload_dir)
+        if ruta.is_absolute():
+            return ruta
+        return ROOT_DIR / ruta
 
 
 @lru_cache

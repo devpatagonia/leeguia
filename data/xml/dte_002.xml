@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<DTE version="1.0" xmlns="http://www.sii.cl/SiiDte">
+  <Documento ID="DTE_33_18198">
+    <Encabezado>
+      <IdDoc>
+        <TipoDTE>33</TipoDTE>
+        <Folio>18198</Folio>
+        <FchEmis>2026-07-04</FchEmis>
+      </IdDoc>
+      <Emisor>
+        <RUTEmisor>77890125-0</RUTEmisor>
+        <RznSoc>Insumos de Obra Santa Barbara SpA</RznSoc>
+        <GiroEmis>Venta de herramientas e insumos de construccion</GiroEmis>
+        <DirOrigen>Rosas 310</DirOrigen>
+        <CmnaOrigen>Santa Barbara</CmnaOrigen>
+      </Emisor>
+      <Receptor>
+        <RUTRecep>76854019-5</RUTRecep>
+        <RznSocRecep>Comercial Ñandú SpA</RznSocRecep>
+        <GiroRecep>Distribucion de materiales de ferreteria y construccion</GiroRecep>
+        <DirRecep>Av. Alemania 1245</DirRecep>
+        <CmnaRecep>Los Angeles</CmnaRecep>
+      </Receptor>
+      <Totales>
+        <MntNeto>954450</MntNeto>
+        <TasaIVA>19</TasaIVA>
+        <IVA>181346</IVA>
+        <MntTotal>1135796</MntTotal>
+      </Totales>
+    </Encabezado>
+    <Detalle>
+      <NroLinDet>1</NroLinDet>
+      <NmbItem>Plancha zinc acanalada 0,35 mm x 3,66 m</NmbItem>
+      <QtyItem>40</QtyItem>
+      <PrcItem>10150</PrcItem>
+      <MontoItem>406000</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>2</NroLinDet>
+      <NmbItem>Tubo PVC sanitario 110 mm x 6 m</NmbItem>
+      <QtyItem>14</QtyItem>
+      <PrcItem>13450</PrcItem>
+      <MontoItem>188300</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>3</NroLinDet>
+      <NmbItem>Tornillo drywall 6x1 caja 500 un</NmbItem>
+      <QtyItem>7</QtyItem>
+      <PrcItem>7650</PrcItem>
+      <MontoItem>53550</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>4</NroLinDet>
+      <NmbItem>Clavos corrientes 3 pulgadas bolsa 5 kg</NmbItem>
+      <QtyItem>6</QtyItem>
+      <PrcItem>10600</PrcItem>
+      <MontoItem>63600</MontoItem>
+    </Detalle>
+    <Detalle>
+      <NroLinDet>5</NroLinDet>
+      <NmbItem>Carretilla concretera 90 L rueda maciza</NmbItem>
+      <QtyItem>5</QtyItem>
+      <PrcItem>48600</PrcItem>
+      <MontoItem>243000</MontoItem>
+    </Detalle>
+  </Documento>
+</DTE>

@@ -83,6 +83,7 @@ class Documento(Base):
     mensaje_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Trazabilidad del ciclo de vida de IA
+    proveedor_ia: Mapped[str | None] = mapped_column(String(40), nullable=True)
     modelo_ia: Mapped[str | None] = mapped_column(String(100), nullable=True)
     version_prompt: Mapped[str | None] = mapped_column(String(50), nullable=True)
     tokens_entrada: Mapped[int | None] = mapped_column(Integer, nullable=True)
