@@ -1,0 +1,409 @@
+import { useRef, useState, type DragEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "../api/client";
+import {
+  importarXmlApi,
+  listarDocumentosApi,
+  subirDocumentoApi,
+} from "../api/endpoints";
+import type { DocumentoDetalle, DocumentoResumen } from "../api/types";
+import {
+  IconoDocumentoSubir,
+  IconoEncuadre,
+  IconoLuz,
+  IconoParalelo,
+} from "../components/Icons";
+import {
+  esMensajeServicioOcupado,
+  esMismoDiaLocal,
+  tituloDocumentoCorto,
+} from "../utils/formato";
+
+interface SubidaEnCurso {
+  tempId: string;
+  nombreArchivo: string;
+  archivo: File;
+  esXml: boolean;
+  estado: "leyendo" | "error";
+  mensajeError?: string;
+}
+
+export function SubirPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const inputArchivoRef = useRef<HTMLInputElement>(null);
+  const inputCamaraRef = useRef<HTMLInputElement>(null);
+  const inputXmlRef = useRef<HTMLInputElement>(null);
+
+  const [arrastrando, setArrastrando] = useState(false);
+  const [subidasActivas, setSubidasActivas] = useState<SubidaEnCurso[]>([]);
+  const [ultimoDocumento, setUltimoDocumento] = useState<DocumentoDetalle | null>(null);
+  const [avisoError, setAvisoError] = useState<string | null>(null);
+
+  const { data: listaDocs, isLoading: cargandoCola } = useQuery({
+    queryKey: ["documentos", "cola_subir"],
+    queryFn: () => listarDocumentosApi({ por_pagina: 30 }),
+    refetchInterval: 15000,
+  });
+
+  const docsTodos = listaDocs?.items ?? [];
+  const docsHoy = docsTodos.filter((d) => esMismoDiaLocal(d.subido_en));
+  const colaMostrada = docsHoy.length > 0 ? docsHoy : docsTodos.slice(0, 8);
+  const tituloCola = docsHoy.length > 0 ? "Subidos hoy" : "Documentos recientes";
+
+  const esperandoRevision = colaMostrada.filter(
+    (d) => d.estado === "por_revisar" || d.estado === "listo"
+  ).length;
+
+  function invalidarListas() {
+    queryClient.invalidateQueries({ queryKey: ["documentos"] });
+    queryClient.invalidateQueries({ queryKey: ["metricas"] });
+  }
+
+  async function procesarArchivo(archivo: File, esXml: boolean) {
+    setAvisoError(null);
+    const tempId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    setSubidasActivas((prev) => [
+      {
+        tempId,
+        nombreArchivo: archivo.name,
+        archivo,
+        esXml,
+        estado: "leyendo",
+      },
+      ...prev,
+    ]);
+
+    try {
+      const creado = esXml
+        ? await importarXmlApi(archivo)
+        : await subirDocumentoApi(archivo);
+
+      setSubidasActivas((prev) => prev.filter((item) => item.tempId !== tempId));
+      setUltimoDocumento(creado);
+      invalidarListas();
+
+      if (creado.estado === "error") {
+        const ocupado = esMensajeServicioOcupado(creado.mensaje_error);
+        setAvisoError(
+          ocupado
+            ? "El servicio de lectura está ocupado. Puedes reintentar con el mismo archivo."
+            : creado.mensaje_error || "No se pudo leer el documento."
+        );
+      }
+    } catch (err) {
+      const msg =
+        err instanceof ApiError && err.esServicioOcupado
+          ? "El servicio de lectura está ocupado."
+          : err instanceof Error
+            ? err.message
+            : "Error al subir el documento.";
+
+      setSubidasActivas((prev) =>
+        prev.map((item) =>
+          item.tempId === tempId
+            ? { ...item, estado: "error", mensajeError: msg }
+            : item
+        )
+      );
+      setAvisoError(msg);
+    }
+  }
+
+  function manejarSeleccionArchivos(files: FileList | null, esXml = false) {
+    if (!files || files.length === 0) return;
+    Array.from(files).forEach((file) => {
+      const detectadoXml = esXml || file.name.toLowerCase().endsWith(".xml");
+      void procesarArchivo(file, detectadoXml);
+    });
+  }
+
+  function manejarDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setArrastrando(false);
+    manejarSeleccionArchivos(e.dataTransfer.files, false);
+  }
+
+  function reintentarSubida(item: SubidaEnCurso) {
+    setSubidasActivas((prev) => prev.filter((x) => x.tempId !== item.tempId));
+    void procesarArchivo(item.archivo, item.esXml);
+  }
+
+  function renderEstadoCola(doc: DocumentoResumen) {
+    if (doc.estado === "procesando") {
+      return (
+        <span className="cola-estado">
+          <span className="estado-dot" style={{ backgroundColor: "var(--ambar)" }} />
+          <span>Leyendo</span>
+        </span>
+      );
+    }
+    if (doc.estado === "error") {
+      return (
+        <span className="cola-estado" style={{ color: "var(--coral)" }}>
+          <span className="estado-rombo" style={{ backgroundColor: "var(--coral)" }} />
+          <span>Error de lectura</span>
+        </span>
+      );
+    }
+    if (doc.estado === "por_revisar") {
+      const n = doc.campos_dudosos || 1;
+      return (
+        <span className="cola-estado">
+          <span className="estado-rombo" style={{ backgroundColor: "var(--coral)" }} />
+          <span>{n === 1 ? "Revisar 1 dato" : `Revisar ${n} datos`}</span>
+        </span>
+      );
+    }
+    if (doc.estado === "validado") {
+      return (
+        <span className="cola-estado">
+          <span className="estado-dot" style={{ backgroundColor: "var(--verde)" }} />
+          <span>Confirmada</span>
+        </span>
+      );
+    }
+    if (doc.fuente === "xml") {
+      return (
+        <span className="cola-estado">
+          <span className="estado-cuadro" style={{ backgroundColor: "var(--azul-xml)" }} />
+          <span>XML, sin IA</span>
+        </span>
+      );
+    }
+    return (
+      <span className="cola-estado">
+        <span className="estado-dot" style={{ backgroundColor: "var(--verde)" }} />
+        <span>Lista para confirmar</span>
+      </span>
+    );
+  }
+
+  return (
+    <div className="subir-layout">
+      <section className="subir-mesa">
+        {avisoError && (
+          <div className="alerta alerta-coral" style={{ maxWidth: 560, width: "100%" }} role="alert">
+            <span>{avisoError}</span>
+            <button
+              type="button"
+              className="btn btn-contorno btn-sm"
+              onClick={() => setAvisoError(null)}
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        {ultimoDocumento && ultimoDocumento.estado !== "error" && (
+          <div className="alerta alerta-verde" style={{ maxWidth: 560, width: "100%" }}>
+            <span>
+              Documento leído:{" "}
+              <strong>
+                {tituloDocumentoCorto(
+                  ultimoDocumento.campos.find((c) => c.nombre === "tipo_documento")?.valor_efectivo,
+                  ultimoDocumento.campos.find((c) => c.nombre === "folio")?.valor_efectivo,
+                  ultimoDocumento.id
+                )}
+              </strong>{" "}
+              ({ultimoDocumento.estado === "listo" ? "listo para confirmar" : "requiere revisión"}).
+            </span>
+            <button
+              type="button"
+              className="btn btn-primario btn-sm"
+              onClick={() => navigate(`/documentos/${ultimoDocumento.id}`)}
+            >
+              Abrir lectura
+            </button>
+          </div>
+        )}
+
+        <div
+          className={`dropzone-hoja${arrastrando ? " arrastrando" : ""}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setArrastrando(true);
+          }}
+          onDragLeave={() => setArrastrando(false)}
+          onDrop={manejarDrop}
+        >
+          <span className="esquina esquina-tl" />
+          <span className="esquina esquina-tr" />
+          <span className="esquina esquina-bl" />
+          <span className="esquina esquina-br" />
+
+          <IconoDocumentoSubir size={46} />
+
+          <h1 className="dropzone-titulo">Suelta aquí la foto o el PDF de la guía</h1>
+          <p className="dropzone-desc">
+            La IA lee los datos en unos segundos y te avisa si algo no cuadra.
+          </p>
+
+          <div className="dropzone-acciones">
+            <button
+              type="button"
+              className="btn btn-primario"
+              onClick={() => inputArchivoRef.current?.click()}
+            >
+              Elegir archivo
+            </button>
+            <button
+              type="button"
+              className="btn btn-secundario"
+              onClick={() => inputCamaraRef.current?.click()}
+            >
+              Usar la cámara
+            </button>
+          </div>
+
+          <div className="dropzone-nota">JPG, PNG, WEBP o PDF de una página, hasta 15 MB</div>
+
+          <input
+            ref={inputArchivoRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            multiple
+            hidden
+            onChange={(e) => {
+              manejarSeleccionArchivos(e.target.files, false);
+              e.target.value = "";
+            }}
+          />
+
+          <input
+            ref={inputCamaraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => {
+              manejarSeleccionArchivos(e.target.files, false);
+              e.target.value = "";
+            }}
+          />
+        </div>
+
+        <div className="consejos-grid">
+          <div className="consejo-item">
+            <IconoEncuadre />
+            <span>La guía completa, con sus cuatro esquinas</span>
+          </div>
+          <div className="consejo-item">
+            <IconoLuz />
+            <span>Buena luz, sin sombra sobre los montos</span>
+          </div>
+          <div className="consejo-item">
+            <IconoParalelo />
+            <span>El celular paralelo a la hoja</span>
+          </div>
+        </div>
+      </section>
+
+      <aside className="subir-sidebar">
+        <div>
+          <h2 className="sidebar-titulo">{tituloCola}</h2>
+          <p className="sidebar-sub">
+            {colaMostrada.length + subidasActivas.length} documentos, {esperandoRevision} esperan
+            tu revisión
+          </p>
+        </div>
+
+        <div className="cola-lista">
+          {subidasActivas.map((item) => (
+            <div key={item.tempId} className="cola-item" style={{ cursor: "default" }}>
+              <div className="cola-thumb">{item.esXml ? "XML" : "IMG"}</div>
+              <div className="cola-info">
+                <div className="cola-titulo">{item.nombreArchivo}</div>
+                <div className="cola-sub">
+                  {item.estado === "leyendo"
+                    ? "Leyendo el documento..."
+                    : item.mensajeError || "Error al subir"}
+                </div>
+              </div>
+              {item.estado === "leyendo" ? (
+                <span className="cola-estado">
+                  <span className="spinner" />
+                  <span>Leyendo</span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-contorno btn-sm"
+                  onClick={() => reintentarSubida(item)}
+                >
+                  Reintentar
+                </button>
+              )}
+            </div>
+          ))}
+
+          {cargandoCola && colaMostrada.length === 0 && (
+            <div style={{ padding: "18px 0", color: "var(--texto-secundario)", fontSize: 13 }}>
+              Cargando cola de documentos...
+            </div>
+          )}
+
+          {!cargandoCola && colaMostrada.length === 0 && subidasActivas.length === 0 && (
+            <div style={{ padding: "18px 0", color: "var(--texto-apagado)", fontSize: 13 }}>
+              Todavía no hay documentos subidos. Sube una foto, un PDF o importa un XML.
+            </div>
+          )}
+
+          {colaMostrada.map((doc) => (
+            <div
+              key={doc.id}
+              className="cola-item"
+              onClick={() => navigate(`/documentos/${doc.id}`)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  navigate(`/documentos/${doc.id}`);
+                }
+              }}
+            >
+              <div className="cola-thumb">
+                {doc.origen === "xml" ? "XML" : doc.origen === "pdf" ? "PDF" : "JPG"}
+              </div>
+              <div className="cola-info">
+                <div className="cola-titulo">
+                  {tituloDocumentoCorto(doc.tipo_documento, doc.folio, doc.id)}
+                </div>
+                <div className="cola-sub">
+                  {doc.razon_social_emisor ||
+                    (doc.estado === "error" ? "Fallo al leer el documento" : "Sin emisor")}
+                </div>
+              </div>
+              {renderEstadoCola(doc)}
+            </div>
+          ))}
+        </div>
+
+        <div className="xml-card">
+          <h3>¿El documento trae XML?</h3>
+          <p>Impórtalo directamente. Se lee sin IA y no necesita revisión.</p>
+          <button
+            type="button"
+            className="btn btn-secundario btn-sm"
+            onClick={() => inputXmlRef.current?.click()}
+          >
+            Importar XML
+          </button>
+          <input
+            ref={inputXmlRef}
+            type="file"
+            accept=".xml,application/xml,text/xml"
+            hidden
+            onChange={(e) => {
+              manejarSeleccionArchivos(e.target.files, true);
+              e.target.value = "";
+            }}
+          />
+        </div>
+      </aside>
+    </div>
+  );
+}

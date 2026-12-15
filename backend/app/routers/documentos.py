@@ -42,6 +42,7 @@ from app.preprocesamiento import (
     ErrorFormatoNoSoportado,
     ErrorPreprocesamiento,
     MIME_TYPE_PDF,
+    pdf_primera_pagina_a_png,
     preparar_imagen_para_ia,
     resolver_mime_type,
 )
@@ -117,6 +118,7 @@ class CorreccionResponse(BaseModel):
 
 class DocumentoResumenResponse(BaseModel):
     id: int
+    usuario_nombre: str | None = None
     origen: str
     fuente: str
     estado: str
@@ -129,6 +131,8 @@ class DocumentoResumenResponse(BaseModel):
     neto: int | None = None
     iva: int | None = None
     total: int | None = None
+    campos_corregidos: int = 0
+    campos_dudosos: int = 0
     proveedor_ia: str | None = None
     modelo_ia: str | None = None
     costo_usd: float | None = None
@@ -408,12 +412,25 @@ def _cargar_documento_completo(db: Session, documento_id: int) -> Documento | No
     return db.scalar(stmt)
 
 
-def _serializar_resumen(documento: Documento) -> DocumentoResumenResponse:
+def _serializar_resumen(documento: Documento, umbral_confianza: int = 80) -> DocumentoResumenResponse:
     mapa = {c.nombre: _valor_efectivo_campo(c) for c in documento.campos}
     tiempo_seg, tiempo_min = _calcular_tiempos(documento)
     fuente = "xml" if documento.origen == OrigenDocumento.XML.value else "ia"
+    campos_corregidos = sum(1 for c in documento.campos if c.corregido)
+
+    campos_dudosos = 0
+    if documento.estado == EstadoDocumento.POR_REVISAR.value and documento.campos:
+        extraccion = _reconstruir_extraccion(documento)
+        if extraccion is not None:
+            validacion = evaluar_documento(extraccion, umbral_confianza=umbral_confianza)
+            campos_marcados = {e.campo for e in validacion.errores} | set(
+                validacion.campos_baja_confianza
+            )
+            campos_dudosos = len(campos_marcados)
+
     return DocumentoResumenResponse(
         id=documento.id,
+        usuario_nombre=documento.usuario.nombre if documento.usuario else None,
         origen=documento.origen,
         fuente=fuente,
         estado=documento.estado,
@@ -426,6 +443,8 @@ def _serializar_resumen(documento: Documento) -> DocumentoResumenResponse:
         neto=normalizar_monto(mapa.get("neto")),
         iva=normalizar_monto(mapa.get("iva")),
         total=normalizar_monto(mapa.get("total")),
+        campos_corregidos=campos_corregidos,
+        campos_dudosos=campos_dudosos,
         proveedor_ia=documento.proveedor_ia,
         modelo_ia=documento.modelo_ia,
         costo_usd=float(documento.costo_usd) if documento.costo_usd is not None else None,
@@ -543,7 +562,11 @@ def _filtrar_documentos(
 ) -> list[Documento]:
     stmt = (
         select(Documento)
-        .options(selectinload(Documento.campos))
+        .options(
+            selectinload(Documento.usuario),
+            selectinload(Documento.campos),
+            selectinload(Documento.items),
+        )
         .order_by(Documento.subido_en.desc(), Documento.id.desc())
     )
     if estado:
@@ -794,12 +817,13 @@ def listar_documentos(
     inicio = (pagina - 1) * por_pagina
     pagina_docs = filtrados[inicio : inicio + por_pagina]
 
+    settings = get_settings()
     return ListaDocumentosResponse(
         total=total,
         pagina=pagina,
         por_pagina=por_pagina,
         total_paginas=total_paginas,
-        items=[_serializar_resumen(doc) for doc in pagina_docs],
+        items=[_serializar_resumen(doc, settings.umbral_confianza) for doc in pagina_docs],
     )
 
 
@@ -945,6 +969,59 @@ def descargar_archivo_documento(
     media_type = EXTENSIONES_MEDIA_TYPE.get(
         ruta_candidata.suffix.lower(),
         "application/octet-stream",
+    )
+    return FileResponse(
+        path=ruta_candidata,
+        media_type=media_type,
+        filename=ruta_candidata.name,
+    )
+
+
+@router.get(
+    "/{documento_id}/imagen",
+    summary="Devuelve la imagen renderizada del documento (PNG de primera pagina si es PDF)",
+)
+def obtener_imagen_documento(
+    documento_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+) -> Response:
+    _ = usuario
+    documento = db.get(Documento, documento_id)
+    if documento is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Documento {documento_id} no encontrado.",
+        )
+
+    if documento.origen == OrigenDocumento.XML.value:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Los documentos importados desde XML no tienen imagen asociada.",
+        )
+
+    settings = get_settings()
+    base_dir = settings.upload_path.resolve()
+    ruta_candidata = (base_dir / Path(documento.ruta_archivo).name).resolve()
+    if not ruta_candidata.is_relative_to(base_dir) or not ruta_candidata.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Archivo original no encontrado en almacenamiento.",
+        )
+
+    if documento.origen == OrigenDocumento.PDF.value or ruta_candidata.suffix.lower() == ".pdf":
+        try:
+            png_bytes = pdf_primera_pagina_a_png(ruta_candidata.read_bytes())
+        except ErrorPreprocesamiento as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
+        return Response(content=png_bytes, media_type="image/png")
+
+    media_type = EXTENSIONES_MEDIA_TYPE.get(
+        ruta_candidata.suffix.lower(),
+        "image/jpeg",
     )
     return FileResponse(
         path=ruta_candidata,

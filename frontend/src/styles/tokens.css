@@ -1,0 +1,48 @@
+:root {
+  /* Paleta extraida de los mockups P1 a P5 y movil */
+  --bg-mesa: #17222f;
+  --bg-mesa-profundo: #131c27;
+  --bg-nav: #16202c;
+  --bg-panel: #1f2b3a;
+  --bg-panel-elevado: #263445;
+  --bg-panel-hover: #2a3a4d;
+  --bg-input: #192330;
+
+  --border-sutil: #2c3b4d;
+  --border-medio: #394b61;
+  --border-fuerte: #4a607a;
+
+  --texto-principal: #f1f5f9;
+  --texto-secundario: #9aa9bc;
+  --texto-apagado: #6d7f94;
+
+  /* Acentos funcionales */
+  --ambar: #f2a93b;
+  --ambar-hover: #f7b855;
+  --ambar-suave: rgba(242, 169, 59, 0.14);
+  --ambar-texto: #141d28;
+
+  --coral: #e86b5a;
+  --coral-suave: rgba(232, 107, 90, 0.14);
+  --coral-borde: rgba(232, 107, 90, 0.55);
+
+  --verde: #62c49b;
+  --verde-suave: rgba(98, 196, 155, 0.14);
+
+  --azul-xml: #6b9bd2;
+  --azul-xml-suave: rgba(107, 155, 210, 0.15);
+
+  --papel: #f5f1e6;
+  --papel-texto: #1e242c;
+
+  /* Tipografia */
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+
+  /* Radii y sombras */
+  --radio-sm: 4px;
+  --radio-md: 8px;
+  --radio-lg: 12px;
+  --sombra-hoja: 0 24px 60px rgba(4, 9, 16, 0.58), 0 6px 18px rgba(4, 9, 16, 0.35);
+  --sombra-panel: 0 8px 24px rgba(4, 9, 16, 0.35);
+}

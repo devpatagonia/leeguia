@@ -74,12 +74,23 @@ leeguia_software/
     evaluar.py
     resultados/         # reportes <modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.csv y .md
   frontend/
+    .env.example        # VITE_API_URL=http://localhost:8001
+    index.html
+    package.json
+    src/
+      api/
+      components/
+      context/
+      pages/
+      styles/
+      utils/
   uploads/
 ```
 
 ## Requisitos previos (Windows)
 
 - Python 3.12 o superior disponible en `PATH`.
+- Node.js 20 o superior (incluye `npm`) para el frontend.
 - Docker Desktop en ejecucion (incluye `docker compose`).
 - Clave de API de Google Gemini (`GEMINI_API_KEY`) y/o de OpenRouter (`OPENROUTER_API_KEY`).
 
@@ -178,7 +189,27 @@ uvicorn app.main:app --reload --port 8001
 
 Verifica que la API responde en `http://localhost:8001/health`.
 
-### 7. Probar el flujo completo desde `http://localhost:8001/docs`
+### 7. Levantar el frontend (React + TypeScript + Vite) en el puerto 5173
+
+En una segunda ventana de PowerShell desde la raiz del repositorio (`C:\leeguia_software`):
+
+```powershell
+Copy-Item frontend\.env.example frontend\.env
+Set-Location frontend
+npm install
+npm run dev
+```
+
+Abre `http://localhost:5173` en el navegador e inicia sesion con `SEED_EMAIL` y `SEED_PASSWORD` (Ana Rios · Comercial Nandu SpA).
+
+Para compilar una version de produccion y verificar tipos TypeScript:
+
+```powershell
+Set-Location frontend
+npm run build
+```
+
+### 8. Probar la API desde `http://localhost:8001/docs`
 
 1. Abre `http://localhost:8001/docs`.
 2. **Iniciar sesion**: despliega `POST /auth/login`, haz clic en **Try it out**, envia `{"email": "<tu SEED_EMAIL>", "password": "<tu SEED_PASSWORD>"}` y copia el valor de `access_token` (en este primer login se registra `acepto_privacidad_en`).

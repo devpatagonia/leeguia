@@ -273,6 +273,13 @@ class TestFlujoCompletoDocumentosYMetricas:
         assert resp_file.headers["content-type"] == "application/pdf"
         assert resp_file.content.startswith(b"%PDF")
 
+        # Obtener imagen renderizada de PDF (PNG de primera pagina, requiere token)
+        assert client.get(f"/documentos/{doc1_id}/imagen").status_code == 401
+        resp_img = client.get(f"/documentos/{doc1_id}/imagen", headers=headers)
+        assert resp_img.status_code == 200
+        assert resp_img.headers["content-type"] == "image/png"
+        assert resp_img.content.startswith(b"\x89PNG")
+
         # 2) Importar XML del SII sin IA -> confianza 100, costo 0, estado listo
         xml_bytes = (DATA_XML_DIR / "dte_001.xml").read_bytes()
         resp_xml = client.post(
@@ -282,6 +289,7 @@ class TestFlujoCompletoDocumentosYMetricas:
         )
         assert resp_xml.status_code == 201
         doc_xml = resp_xml.json()
+        assert client.get(f"/documentos/{doc_xml['id']}/imagen", headers=headers).status_code == 404
         assert doc_xml["origen"] == "xml"
         assert doc_xml["fuente"] == "xml"
         assert doc_xml["estado"] == "listo"
