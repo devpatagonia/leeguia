@@ -113,6 +113,12 @@ export function mantenerDocumentoApi(documentoId: number): Promise<DocumentoDeta
   });
 }
 
+export function reemplazarOriginalApi(documentoId: number): Promise<DocumentoDetalle> {
+  return apiFetch<DocumentoDetalle>(`/documentos/${documentoId}/reemplazar-original`, {
+    method: "PUT",
+  });
+}
+
 export function pedirNuevaFotoApi(
   documentoId: number,
   motivo?: string

@@ -35,6 +35,7 @@ leeguia_software/
         0004_duplicados_y_estados.py
         0005_estado_rechazado.py
         0006_motivo_y_abierto_en.py
+        0007_duplicado_permitido.py
     app/
       main.py
       config.py

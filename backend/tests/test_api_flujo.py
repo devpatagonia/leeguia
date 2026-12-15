@@ -709,6 +709,102 @@ class TestDuplicadosNuevaFotoYDemo:
         assert ep["documentos_rechazados"] == 1
         assert ep["documentos_corregidos"] == 1
 
+    def test_duplicados_tres_opciones_bloqueo_doble_validacion_y_otros_campos_metricas(
+        self,
+        db_session: Session,
+        monkeypatch,
+    ) -> None:
+        client = TestClient(app)
+        headers, _ = _autenticar_ana(client, db_session)
+
+        # 1) Subir y validar documento original (folio 5500)
+        monkeypatch.setattr(
+            router_documentos,
+            "ejecutar_extraccion_ia",
+            lambda **kwargs: _resultado_ia_simulado(folio="5500", total=1485120, conf_total=96),
+        )
+        r_orig = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("orig.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        assert r_orig.status_code == 201
+        id_orig = r_orig.json()["id"]
+        assert client.put(f"/documentos/{id_orig}/validar", headers=headers).status_code == 200
+
+        # 2) Subir duplicado (folio 5500) y elegir "Quedarme con este y descartar el original"
+        r_rep = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("rep.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        assert r_rep.status_code == 201
+        id_rep = r_rep.json()["id"]
+        assert r_rep.json()["duplicado_de"] == id_orig
+
+        r_reemplazar = client.put(f"/documentos/{id_rep}/reemplazar-original", headers=headers)
+        assert r_reemplazar.status_code == 200
+        assert r_reemplazar.json()["duplicado_de"] is None
+
+        # El original debe quedar descartado y el nuevo se puede validar sin dejar 2 validados
+        r_orig_post = client.get(f"/documentos/{id_orig}", headers=headers)
+        assert r_orig_post.json()["estado"] == "descartado"
+        assert client.put(f"/documentos/{id_rep}/validar", headers=headers).status_code == 200
+
+        # 3) Subir otro con folio distinto (5501), corregirlo a 5500 (colision con el validado)
+        monkeypatch.setattr(
+            router_documentos,
+            "ejecutar_extraccion_ia",
+            lambda **kwargs: _resultado_ia_simulado(folio="5501", total=1485120, conf_total=96),
+        )
+        r_col = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("colision.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        id_col = r_col.json()["id"]
+        assert r_col.json()["duplicado_de"] is None
+
+        # Corregir folio a 5500 activa el aviso de duplicado y bloquea validacion con 409
+        r_corr_folio = client.put(
+            f"/documentos/{id_col}/campos/folio",
+            headers=headers,
+            json={"valor": "5500", "motivo": "lectura_ia"},
+        )
+        assert r_corr_folio.status_code == 200
+        assert r_corr_folio.json()["duplicado_de"] == id_rep
+
+        r_val_bloqueado = client.put(f"/documentos/{id_col}/validar", headers=headers)
+        assert r_val_bloqueado.status_code == 409
+
+        # Solo eligiendo la tercera opcion ("Son documentos distintos" -> /mantener) se permite validar ambos
+        r_distintos = client.put(f"/documentos/{id_col}/mantener", headers=headers)
+        assert r_distintos.status_code == 200
+        assert r_distintos.json()["duplicado_permitido"] is True
+        assert r_distintos.json()["duplicado_de"] is None
+
+        # Corregir campo no critico (razon_social_emisor) con lectura_ia antes de validar
+        r_corr_rs = client.put(
+            f"/documentos/{id_col}/campos/razon_social_emisor",
+            headers=headers,
+            json={"valor": "Aridos y Maderas Quilleco SpA", "motivo": "lectura_ia"},
+        )
+        assert r_corr_rs.status_code == 200
+
+        r_val_ok = client.put(f"/documentos/{id_col}/validar", headers=headers)
+        assert r_val_ok.status_code == 200
+        assert r_val_ok.json()["estado"] == "validado"
+
+        # Verificar fila "otros_campos_ia" en GET /metricas:
+        # 2 documentos validados (id_rep e id_col) * 2 campos no criticos = 4 campos no criticos, 1 corregido -> 75 %
+        r_met = client.get("/metricas", headers=headers)
+        assert r_met.status_code == 200
+        otros = r_met.json()["otros_campos_ia"]
+        assert otros["campo"] == "otros_campos"
+        assert otros["total"] == 4
+        assert otros["corregidos"] == 1
+        assert otros["exactitud_ia_porcentaje"] == 75.0
+
     def test_documentos_demo_activan_las_reglas_y_valores_sugeridos_esperados(self) -> None:
         import json
         from app.reglas import evaluar_documento

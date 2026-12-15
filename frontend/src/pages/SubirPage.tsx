@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useMemo, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
@@ -31,6 +31,8 @@ interface SubidaEnCurso {
   mensajeError?: string;
 }
 
+type TabCola = "pendientes" | "confirmados" | "rechazados";
+
 export function SubirPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -42,24 +44,63 @@ export function SubirPage() {
 
   const [arrastrando, setArrastrando] = useState(false);
   const [tipoMovil, setTipoMovil] = useState<"guia" | "factura">("guia");
+  const [tabCola, setTabCola] = useState<TabCola>("pendientes");
   const [subidasActivas, setSubidasActivas] = useState<SubidaEnCurso[]>([]);
   const [ultimoDocumento, setUltimoDocumento] = useState<DocumentoDetalle | null>(null);
   const [avisoError, setAvisoError] = useState<string | null>(null);
 
   const { data: listaDocs, isLoading: cargandoCola } = useQuery({
     queryKey: ["documentos", "cola_subir"],
-    queryFn: () => listarDocumentosApi({ por_pagina: 30 }),
+    queryFn: () => listarDocumentosApi({ por_pagina: 100 }),
     refetchInterval: 15000,
   });
 
   const docsTodos = listaDocs?.items ?? [];
-  const docsHoy = docsTodos.filter((d) => esMismoDiaLocal(d.subido_en));
-  const colaMostrada = docsHoy.length > 0 ? docsHoy : docsTodos.slice(0, 8);
-  const tituloCola = docsHoy.length > 0 ? "Subidos hoy" : "Documentos recientes";
+  const docsHoy = useMemo(
+    () => docsTodos.filter((d) => esMismoDiaLocal(d.subido_en)),
+    [docsTodos]
+  );
+  const hayDocsHoy = docsHoy.length > 0;
+  const colaMostrada = hayDocsHoy ? docsHoy : docsTodos.slice(0, 12);
+  const tituloCola = hayDocsHoy ? "Subidos hoy" : "Documentos recientes";
 
-  const esperandoRevision = colaMostrada.filter(
-    (d) => d.estado === "por_revisar" || d.estado === "listo"
-  ).length;
+  const docsPendientes = useMemo(
+    () =>
+      colaMostrada.filter(
+        (d) =>
+          d.estado === "procesando" ||
+          d.estado === "por_revisar" ||
+          d.estado === "listo" ||
+          d.estado === "error" ||
+          d.estado === "requiere_nueva_foto"
+      ),
+    [colaMostrada]
+  );
+
+  const docsConfirmados = useMemo(
+    () => colaMostrada.filter((d) => d.estado === "validado"),
+    [colaMostrada]
+  );
+
+  const docsRechazados = useMemo(
+    () =>
+      colaMostrada.filter(
+        (d) => d.estado === "rechazado" || d.estado === "descartado"
+      ),
+    [colaMostrada]
+  );
+
+  const totalCola = colaMostrada.length + subidasActivas.length;
+  const resueltosCount = docsConfirmados.length + docsRechazados.length;
+  const progresoPct = totalCola > 0 ? Math.round((resueltosCount / totalCola) * 100) : 0;
+  const countPendientesTab = subidasActivas.length + docsPendientes.length;
+
+  const docsTabActivo =
+    tabCola === "pendientes"
+      ? docsPendientes
+      : tabCola === "confirmados"
+        ? docsConfirmados
+        : docsRechazados;
 
   function invalidarListas() {
     queryClient.invalidateQueries({ queryKey: ["documentos"] });
@@ -68,6 +109,7 @@ export function SubirPage() {
 
   async function procesarArchivo(archivo: File, esXml: boolean) {
     setAvisoError(null);
+    setTabCola("pendientes");
     const tempId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
     setSubidasActivas((prev) => [
@@ -165,7 +207,7 @@ export function SubirPage() {
       return (
         <span className="cola-estado" style={{ color: "var(--coral)" }}>
           <span className="estado-rombo" style={{ backgroundColor: "var(--coral)" }} />
-          <span>Requiere nueva foto</span>
+          <span>Requiere foto</span>
         </span>
       );
     }
@@ -214,7 +256,7 @@ export function SubirPage() {
 
   return (
     <div className="subir-layout">
-      {/* Vista movil fiel a docs/mockups/07-movil.png */}
+      {/* Vista movil fiel a docs/mockups/07-movil.png (intacta <= 768 px) */}
       <section className="movil-solo movil-captura">
         <div className="movil-selector" role="tablist" aria-label="Tipo de documento">
           <button
@@ -346,10 +388,10 @@ export function SubirPage() {
         </div>
       </section>
 
-      {/* Vista escritorio */}
+      {/* Vista escritorio (>= 769 px): altura fija, zona de carga siempre centrada */}
       <section className="desktop-solo subir-mesa">
         {avisoError && (
-          <div className="alerta alerta-coral" style={{ maxWidth: 560, width: "100%" }} role="alert">
+          <div className="alerta alerta-coral subir-alerta-compacta" role="alert">
             <span>{avisoError}</span>
             <button
               type="button"
@@ -362,7 +404,7 @@ export function SubirPage() {
         )}
 
         {ultimoDocumento && ultimoDocumento.estado !== "error" && (
-          <div className="alerta alerta-verde" style={{ maxWidth: 560, width: "100%" }}>
+          <div className="alerta alerta-verde subir-alerta-compacta">
             <span>
               Documento leído:{" "}
               <strong>
@@ -403,7 +445,7 @@ export function SubirPage() {
           <span className="esquina esquina-bl" />
           <span className="esquina esquina-br" />
 
-          <IconoDocumentoSubir size={46} />
+          <IconoDocumentoSubir size={44} />
 
           <h1 className="dropzone-titulo">Suelta aquí la foto o el PDF de la guía</h1>
           <p className="dropzone-desc">
@@ -446,105 +488,195 @@ export function SubirPage() {
         </div>
       </section>
 
+      {/* Panel derecho flotante con 3 zonas: cabecera fija, lista scrollable, pie fijo */}
       <aside className="subir-sidebar">
-        <div>
-          <h2 className="sidebar-titulo">{tituloCola}</h2>
-          <p className="sidebar-sub">
-            {colaMostrada.length + subidasActivas.length} documentos, {esperandoRevision} esperan
-            tu revisión
-          </p>
+        <div className="subir-panel-header">
+          <div className="subir-panel-titulo-row">
+            <h2 className="sidebar-titulo">{tituloCola}</h2>
+            <span className="cola-progreso-texto mono">
+              {resueltosCount} de {totalCola} {hayDocsHoy ? "resueltos hoy" : "resueltos"}
+            </span>
+          </div>
+
+          <div
+            className="cola-progreso-track"
+            role="progressbar"
+            aria-valuenow={progresoPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Documentos resueltos"
+          >
+            <div className="cola-progreso-fill" style={{ width: `${progresoPct}%` }} />
+          </div>
+
+          <div className="cola-tabs" role="tablist" aria-label="Filtro de cola">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tabCola === "pendientes"}
+              className={`cola-tab-btn${tabCola === "pendientes" ? " activo" : ""}`}
+              onClick={() => setTabCola("pendientes")}
+            >
+              <span>Pendientes</span>
+              <span
+                className={`cola-tab-count${
+                  countPendientesTab > 0 ? " con-pendientes" : ""
+                }`}
+              >
+                {countPendientesTab}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tabCola === "confirmados"}
+              className={`cola-tab-btn${tabCola === "confirmados" ? " activo" : ""}`}
+              onClick={() => setTabCola("confirmados")}
+            >
+              <span>Confirmados</span>
+              <span className="cola-tab-count">{docsConfirmados.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tabCola === "rechazados"}
+              className={`cola-tab-btn${tabCola === "rechazados" ? " activo" : ""}`}
+              onClick={() => setTabCola("rechazados")}
+            >
+              <span>Rechazados</span>
+              <span className="cola-tab-count">{docsRechazados.length}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="cola-lista">
-          {subidasActivas.map((item) => (
-            <div key={item.tempId} className="cola-item" style={{ cursor: "default" }}>
-              <div className="cola-thumb">{item.esXml ? "XML" : "IMG"}</div>
-              <div className="cola-cuerpo">
-                <div className="cola-info">
-                  <div className="cola-titulo">{item.nombreArchivo}</div>
-                  <div className="cola-sub">
-                    {item.estado === "leyendo"
-                      ? "Leyendo el documento..."
-                      : item.mensajeError || "Error al subir"}
+        <div className="subir-panel-lista">
+          <div className="cola-lista">
+            {tabCola === "pendientes" &&
+              subidasActivas.map((item) => (
+                <div key={item.tempId} className="cola-item" style={{ cursor: "default" }}>
+                  <div className="cola-thumb">{item.esXml ? "XML" : "IMG"}</div>
+                  <div className="cola-cuerpo">
+                    <div className="cola-info">
+                      <div className="cola-titulo">{item.nombreArchivo}</div>
+                      <div className="cola-sub">
+                        {item.estado === "leyendo"
+                          ? "Leyendo el documento..."
+                          : item.mensajeError || "Error al subir"}
+                      </div>
+                    </div>
+                    {item.estado === "leyendo" ? (
+                      <span className="cola-estado">
+                        <span className="spinner" />
+                        <span>Leyendo</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-contorno btn-sm"
+                        onClick={() => reintentarSubida(item)}
+                      >
+                        Reintentar
+                      </button>
+                    )}
                   </div>
                 </div>
-                {item.estado === "leyendo" ? (
-                  <span className="cola-estado">
-                    <span className="spinner" />
-                    <span>Leyendo</span>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-contorno btn-sm"
-                    onClick={() => reintentarSubida(item)}
-                  >
-                    Reintentar
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+              ))}
 
-          {cargandoCola && colaMostrada.length === 0 && (
-            <div style={{ padding: "18px 0", color: "var(--texto-secundario)", fontSize: 13 }}>
-              Cargando cola de documentos...
-            </div>
-          )}
+            {cargandoCola && colaMostrada.length === 0 && (
+              <div className="cola-vacio">Cargando cola de documentos...</div>
+            )}
 
-          {!cargandoCola && colaMostrada.length === 0 && subidasActivas.length === 0 && (
-            <div style={{ padding: "18px 0", color: "var(--texto-apagado)", fontSize: 13 }}>
-              Todavía no hay documentos subidos. Sube una foto, un PDF o importa un XML.
-            </div>
-          )}
-
-          {colaMostrada.map((doc) => (
-            <div
-              key={doc.id}
-              className="cola-item"
-              onClick={() => navigate(`/documentos/${doc.id}`)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  navigate(`/documentos/${doc.id}`);
-                }
-              }}
-            >
-              <div className="cola-thumb">
-                {doc.origen === "xml" ? "XML" : doc.origen === "pdf" ? "PDF" : "JPG"}
-              </div>
-              <div className="cola-cuerpo">
-                <div className="cola-info">
-                  <div className="cola-titulo">
-                    {tituloDocumentoCorto(doc.tipo_documento, doc.folio, doc.id)}
-                  </div>
-                  <div className="cola-sub">
-                    {doc.razon_social_emisor ||
-                      (doc.estado === "error" ? "Fallo al leer el documento" : "Sin emisor")}
-                  </div>
-                  {doc.duplicado_info && doc.estado !== "descartado" && (
-                    <div className="cola-sub" style={{ color: "var(--ambar)", marginTop: 2 }}>
-                      {mensajeDuplicado(doc.duplicado_info)}
+            {!cargandoCola &&
+              tabCola === "pendientes" &&
+              subidasActivas.length === 0 &&
+              docsPendientes.length === 0 && (
+                <div className="cola-vacio">
+                  {colaMostrada.length > 0 ? (
+                    <>
+                      <div className="cola-vacio-titulo">Todo al día</div>
+                      <div>
+                        No quedan documentos pendientes. Puedes revisar los confirmados o
+                        rechazados en sus pestañas.
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      Todavía no hay documentos subidos. Sube una foto, un PDF o importa un XML.
                     </div>
                   )}
                 </div>
-                {renderEstadoCola(doc)}
+              )}
+
+            {!cargandoCola &&
+              tabCola === "confirmados" &&
+              docsConfirmados.length === 0 && (
+                <div className="cola-vacio">
+                  Todavía no hay documentos confirmados en esta lista.
+                </div>
+              )}
+
+            {!cargandoCola &&
+              tabCola === "rechazados" &&
+              docsRechazados.length === 0 && (
+                <div className="cola-vacio">
+                  No hay documentos rechazados ni descartados en esta lista.
+                </div>
+              )}
+
+            {docsTabActivo.map((doc) => (
+              <div
+                key={doc.id}
+                className="cola-item"
+                onClick={() => navigate(`/documentos/${doc.id}`)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    navigate(`/documentos/${doc.id}`);
+                  }
+                }}
+              >
+                <div className="cola-thumb">
+                  {doc.origen === "xml" ? "XML" : doc.origen === "pdf" ? "PDF" : "JPG"}
+                </div>
+                <div className="cola-cuerpo">
+                  <div className="cola-info">
+                    <div className="cola-titulo">
+                      {tituloDocumentoCorto(doc.tipo_documento, doc.folio, doc.id)}
+                    </div>
+                    <div className="cola-sub">
+                      {doc.razon_social_emisor ||
+                        (doc.estado === "error" ? "Fallo al leer el documento" : "Sin emisor")}
+                    </div>
+                    {doc.duplicado_info && doc.estado !== "descartado" && (
+                      <div className="cola-sub" style={{ color: "var(--ambar)", marginTop: 2 }}>
+                        {mensajeDuplicado(doc.duplicado_info)}
+                      </div>
+                    )}
+                  </div>
+                  {renderEstadoCola(doc)}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
 
-        <div className="xml-card desktop-solo">
-          <h3>¿El documento trae XML?</h3>
-          <p>Impórtalo directamente. Se lee sin IA y no necesita revisión.</p>
-          <button
-            type="button"
-            className="btn btn-secundario btn-sm"
-            onClick={() => inputXmlRef.current?.click()}
-          >
-            Importar XML
-          </button>
+        <div className="subir-panel-footer desktop-solo">
+          <div className="xml-card">
+            <div className="xml-card-fila">
+              <div>
+                <h3>¿El documento trae XML?</h3>
+                <p>Se lee sin IA y no necesita revisión.</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secundario btn-sm"
+                onClick={() => inputXmlRef.current?.click()}
+              >
+                Importar XML
+              </button>
+            </div>
+          </div>
         </div>
       </aside>
 

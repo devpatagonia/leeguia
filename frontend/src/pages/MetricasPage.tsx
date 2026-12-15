@@ -277,6 +277,49 @@ export function MetricasPage() {
                 </div>
               );
             })}
+            {metricas.otros_campos_ia && (
+              <div className="exactitud-sep">
+                {(() => {
+                  const otros = metricas.otros_campos_ia;
+                  const pctOtros = otros.exactitud_ia_porcentaje;
+                  const bajoMetaOtros = pctOtros !== null && pctOtros < 95;
+                  return (
+                    <div className="exactitud-fila exactitud-fila-otros">
+                      <span
+                        style={{
+                          color: "var(--texto-secundario)",
+                          fontSize: 12.5,
+                          lineHeight: 1.25,
+                        }}
+                      >
+                        Otros campos (razón social, RUT receptor)
+                      </span>
+                      <div
+                        className="exactitud-track"
+                        title={`Errores de lectura IA en campos no críticos: ${otros.corregidos}/${otros.total}`}
+                      >
+                        <div
+                          className={`exactitud-fill${bajoMetaOtros ? " bajo-meta" : ""}`}
+                          style={{ width: `${pctOtros ?? 0}%` }}
+                        />
+                        <span className="exactitud-meta-marca" title="Meta 95 %" />
+                      </div>
+                      <span
+                        className="mono"
+                        style={{
+                          textAlign: "right",
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: bajoMetaOtros ? "var(--coral)" : "var(--texto-principal)",
+                        }}
+                      >
+                        {pctOtros !== null ? `${Math.round(pctOtros)} %` : "-"}
+                      </span>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
             <p style={{ margin: "12px 0 0", fontSize: 12, color: "var(--texto-apagado)" }}>
               Excluye correcciones por error del documento del proveedor y documentos rechazados.
               La marca vertical indica la meta de 95 %.

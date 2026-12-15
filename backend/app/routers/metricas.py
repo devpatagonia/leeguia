@@ -32,6 +32,11 @@ router = APIRouter(tags=["Metricas"])
 LINEA_BASE_MIN = 4.5
 META_MIN = 1.5
 
+CAMPOS_NO_CRITICOS: tuple[str, ...] = (
+    "razon_social_emisor",
+    "rut_receptor",
+)
+
 MAPA_REGLA_PROVEEDOR = {
     "neto_mas_iva_igual_total": "total",
     "iva_19_porciento": "iva",
@@ -94,6 +99,7 @@ class MetricasResponse(BaseModel):
     tiempo_por_semana: list[TiempoSemanaItem]
     tiempo_atencion_por_semana: list[TiempoSemanaItem]
     correcciones_por_campo_critico: list[CorreccionCampoCriticoItem]
+    otros_campos_ia: CorreccionCampoCriticoItem
     errores_proveedor: ErroresProveedorResponse
     costos: CostosMetricasResponse
     por_estado: dict[str, int]
@@ -211,6 +217,10 @@ def obtener_metricas(
     conteo_campo_corregido_ia: dict[str, int] = {c: 0 for c in CAMPOS_CRITICOS}
     conteo_campo_error_doc: dict[str, int] = {c: 0 for c in CAMPOS_CRITICOS}
 
+    otros_total = 0
+    otros_corregido_ia = 0
+    otros_error_doc = 0
+
     errores_prov_por_regla: dict[str, int] = {"total": 0, "iva": 0, "rut": 0}
     errores_prov_total = 0
     errores_prov_rechazados = 0
@@ -308,6 +318,17 @@ def obtener_metricas(
                             conteo_campo_error_doc[campo.nombre] += 1
                         else:
                             conteo_campo_corregido_ia[campo.nombre] += 1
+                elif campo.nombre in CAMPOS_NO_CRITICOS:
+                    otros_total += 1
+                    if campo.corregido:
+                        ultima = _ultima_correccion(campo)
+                        if (
+                            ultima is not None
+                            and ultima.motivo == MotivoCorreccion.ERROR_DOCUMENTO.value
+                        ):
+                            otros_error_doc += 1
+                        else:
+                            otros_corregido_ia += 1
 
     tiempo_medio_seg, tiempo_medio_min, reduccion_pct, cumple_meta = _resumir_tiempos(
         tiempos_subida_seg
@@ -365,6 +386,22 @@ def obtener_metricas(
             )
         )
 
+    if otros_total > 0:
+        otros_pct_corr: float | None = round((otros_corregido_ia / otros_total) * 100.0, 2)
+        otros_exact_ia: float | None = round(100.0 - otros_pct_corr, 2)
+    else:
+        otros_pct_corr = None
+        otros_exact_ia = None
+
+    otros_campos_resp = CorreccionCampoCriticoItem(
+        campo="otros_campos",
+        total=otros_total,
+        corregidos=otros_corregido_ia,
+        errores_documento=otros_error_doc,
+        porcentaje_corregidos=otros_pct_corr,
+        exactitud_ia_porcentaje=otros_exact_ia,
+    )
+
     usd_clp = settings.usd_clp
     if costos_usd:
         costo_total_usd = round(sum(costos_usd), 8)
@@ -400,6 +437,7 @@ def obtener_metricas(
         tiempo_por_semana=semanas_subida_resp,
         tiempo_atencion_por_semana=semanas_atencion_resp,
         correcciones_por_campo_critico=correcciones_resp,
+        otros_campos_ia=otros_campos_resp,
         errores_proveedor=ErroresProveedorResponse(
             total_detectados=errores_prov_total,
             por_regla=errores_prov_por_regla,

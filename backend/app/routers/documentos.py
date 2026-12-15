@@ -147,6 +147,7 @@ class DocumentoResumenResponse(BaseModel):
     estado: str
     mensaje_error: str | None = None
     duplicado_de: int | None = None
+    duplicado_permitido: bool = False
     duplicado_info: DuplicadoInfoResponse | None = None
     tipo_documento: str | None = None
     rut_emisor: str | None = None
@@ -187,6 +188,7 @@ class DocumentoDetalleResponse(BaseModel):
     estado: str
     mensaje_error: str | None = None
     duplicado_de: int | None = None
+    duplicado_permitido: bool = False
     duplicado_info: DuplicadoInfoResponse | None = None
     proveedor_ia: str | None = None
     modelo_ia: str | None = None
@@ -351,6 +353,42 @@ def _buscar_posible_duplicado(
         c_tipo = (mapa.get("tipo_documento") or "").strip().lower() or None
         if c_rut == rut_norm and c_tipo == tipo_norm and c_folio == folio_norm:
             return doc
+
+    return None
+
+
+def _buscar_validado_mismo_documento(
+    db: Session,
+    documento: Documento,
+) -> Documento | None:
+    """Busca otro documento ya validado con igual rut_emisor, tipo_documento y folio."""
+    mapa = {c.nombre: _valor_efectivo_campo(c) for c in documento.campos}
+    rut_norm = normalizar_rut(mapa.get("rut_emisor")) if mapa.get("rut_emisor") else None
+    folio_norm = normalizar_folio(mapa.get("folio")) if mapa.get("folio") else None
+    tipo_norm = (mapa.get("tipo_documento") or "").strip().lower() or None
+
+    if not rut_norm or not tipo_norm or not folio_norm:
+        return None
+
+    candidatos = list(
+        db.scalars(
+            select(Documento)
+            .where(
+                Documento.id != documento.id,
+                Documento.estado == EstadoDocumento.VALIDADO.value,
+            )
+            .options(selectinload(Documento.campos))
+            .order_by(Documento.id.asc())
+        ).all()
+    )
+
+    for otro in candidatos:
+        o_mapa = {c.nombre: _valor_efectivo_campo(c) for c in otro.campos}
+        o_rut = normalizar_rut(o_mapa.get("rut_emisor")) if o_mapa.get("rut_emisor") else None
+        o_folio = normalizar_folio(o_mapa.get("folio")) if o_mapa.get("folio") else None
+        o_tipo = (o_mapa.get("tipo_documento") or "").strip().lower() or None
+        if o_rut == rut_norm and o_tipo == tipo_norm and o_folio == folio_norm:
+            return otro
 
     return None
 
@@ -557,6 +595,7 @@ def _serializar_resumen(
         estado=documento.estado,
         mensaje_error=documento.mensaje_error,
         duplicado_de=documento.duplicado_de,
+        duplicado_permitido=documento.duplicado_permitido,
         duplicado_info=_construir_duplicado_info(documento),
         tipo_documento=mapa.get("tipo_documento"),
         rut_emisor=mapa.get("rut_emisor"),
@@ -653,6 +692,7 @@ def _serializar_detalle(
         estado=documento.estado,
         mensaje_error=documento.mensaje_error,
         duplicado_de=documento.duplicado_de,
+        duplicado_permitido=documento.duplicado_permitido,
         duplicado_info=_construir_duplicado_info(documento),
         proveedor_ia=documento.proveedor_ia,
         modelo_ia=documento.modelo_ia,
@@ -1299,6 +1339,20 @@ def corregir_campo(
     db.flush()
 
     extraccion = _reconstruir_extraccion(documento)
+    if (
+        nombre in ("rut_emisor", "tipo_documento", "folio")
+        and not documento.duplicado_permitido
+    ):
+        mapa_actual = {c.nombre: _valor_efectivo_campo(c) for c in documento.campos}
+        dup = _buscar_posible_duplicado(
+            db=db,
+            documento_id_actual=documento.id,
+            rut_emisor=mapa_actual.get("rut_emisor"),
+            tipo_documento=mapa_actual.get("tipo_documento"),
+            folio=mapa_actual.get("folio"),
+        )
+        documento.duplicado_de = dup.id if dup is not None else None
+
     if extraccion is not None and documento.estado not in (
         EstadoDocumento.VALIDADO.value,
         EstadoDocumento.DESCARTADO.value,
@@ -1349,9 +1403,64 @@ def descartar_documento(
 
 
 @router.put(
+    "/{documento_id}/reemplazar-original",
+    response_model=DocumentoDetalleResponse,
+    summary="Conserva este documento y descarta el original duplicado",
+)
+def reemplazar_original_duplicado(
+    documento_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+) -> DocumentoDetalleResponse:
+    _ = usuario
+    documento = _cargar_documento_completo(db, documento_id)
+    if documento is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Documento {documento_id} no encontrado.",
+        )
+
+    original: Documento | None = None
+    if documento.duplicado_de is not None:
+        original = db.get(Documento, documento.duplicado_de)
+    if original is None:
+        mapa = {c.nombre: _valor_efectivo_campo(c) for c in documento.campos}
+        original = _buscar_posible_duplicado(
+            db=db,
+            documento_id_actual=documento.id,
+            rut_emisor=mapa.get("rut_emisor"),
+            tipo_documento=mapa.get("tipo_documento"),
+            folio=mapa.get("folio"),
+        )
+
+    if original is not None and original.id != documento.id:
+        original.estado = EstadoDocumento.DESCARTADO.value
+
+    documento.duplicado_de = None
+    settings = get_settings()
+    extraccion = _reconstruir_extraccion(documento)
+    if extraccion is not None and documento.estado not in (
+        EstadoDocumento.VALIDADO.value,
+        EstadoDocumento.DESCARTADO.value,
+        EstadoDocumento.RECHAZADO.value,
+    ):
+        validacion = evaluar_documento(
+            extraccion,
+            umbral_confianza=settings.umbral_confianza,
+        )
+        documento.estado = validacion.estado_sugerido
+
+    db.commit()
+
+    doc_recargado = _cargar_documento_completo(db, documento_id)
+    assert doc_recargado is not None
+    return _serializar_detalle(doc_recargado, settings.umbral_confianza)
+
+
+@router.put(
     "/{documento_id}/mantener",
     response_model=DocumentoDetalleResponse,
-    summary="Confirma mantener un documento marcado como posible duplicado",
+    summary="Declara que son documentos distintos y permite mantener ambos",
 )
 def mantener_documento_duplicado(
     documento_id: int,
@@ -1367,6 +1476,7 @@ def mantener_documento_duplicado(
         )
 
     documento.duplicado_de = None
+    documento.duplicado_permitido = True
     settings = get_settings()
     extraccion = _reconstruir_extraccion(documento)
     if extraccion is not None and documento.estado not in (
@@ -1494,7 +1604,20 @@ def validar_documento(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 f"Posible duplicado del documento #{documento.duplicado_de}. "
-                "Descartalo, seleccionalo para mantener o confirma explicitamente con confirmar_duplicado=true."
+                "Elige descartar este, reemplazar el original o declarar que son documentos distintos."
+            ),
+        )
+
+    otro_validado = _buscar_validado_mismo_documento(db, documento)
+    if otro_validado is not None and not documento.duplicado_permitido and not confirmar_duplicado:
+        documento.duplicado_de = otro_validado.id
+        documento.estado = EstadoDocumento.POR_REVISAR.value
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Ya existe un documento validado (#{otro_validado.id}) con el mismo RUT emisor, "
+                "tipo y folio. Elige 'Son documentos distintos', descarta uno o reemplaza el original."
             ),
         )
 
@@ -1524,6 +1647,7 @@ def validar_documento(
 
     if confirmar_duplicado:
         documento.duplicado_de = None
+        documento.duplicado_permitido = True
     documento.validado_en = datetime.now(timezone.utc)
     documento.estado = EstadoDocumento.VALIDADO.value
     db.commit()

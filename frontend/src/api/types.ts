@@ -89,6 +89,7 @@ export interface DocumentoResumen {
   estado: EstadoDocumento;
   mensaje_error: string | null;
   duplicado_de: number | null;
+  duplicado_permitido: boolean;
   duplicado_info: DuplicadoInfo | null;
   tipo_documento: string | null;
   rut_emisor: string | null;
@@ -129,6 +130,7 @@ export interface DocumentoDetalle {
   estado: EstadoDocumento;
   mensaje_error: string | null;
   duplicado_de: number | null;
+  duplicado_permitido: boolean;
   duplicado_info: DuplicadoInfo | null;
   proveedor_ia: string | null;
   modelo_ia: string | null;
@@ -193,6 +195,7 @@ export interface MetricasResponse {
   tiempo_por_semana: TiempoSemana[];
   tiempo_atencion_por_semana: TiempoSemana[];
   correcciones_por_campo_critico: CorreccionCampoCritico[];
+  otros_campos_ia: CorreccionCampoCritico;
   errores_proveedor: ErroresProveedorMetricas;
   costos: {
     usd_clp: number;

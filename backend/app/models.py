@@ -95,6 +95,12 @@ class Documento(Base):
         nullable=True,
         index=True,
     )
+    duplicado_permitido: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
 
     # Trazabilidad del ciclo de vida de IA
     proveedor_ia: Mapped[str | None] = mapped_column(String(40), nullable=True)

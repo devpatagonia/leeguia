@@ -11,11 +11,17 @@ import {
   obtenerDocumentoApi,
   pedirNuevaFotoApi,
   rechazarDocumentoApi,
+  reemplazarOriginalApi,
   registrarAperturaDocumentoApi,
   subirDocumentoApi,
   validarDocumentoApi,
 } from "../api/endpoints";
-import type { DocumentoDetalle, MotivoCorreccion, ResultadoRegla } from "../api/types";
+import type {
+  DocumentoDetalle,
+  ListaDocumentosResponse,
+  MotivoCorreccion,
+  ResultadoRegla,
+} from "../api/types";
 import { DocumentoConBbox } from "../components/DocumentoConBbox";
 import {
   IconoAdvertenciaAmbar,
@@ -95,8 +101,29 @@ export function ResultadoPage() {
   const [mostrarFormRechazo, setMostrarFormRechazo] = useState(false);
   const [motivoRechazo, setMotivoRechazo] = useState("");
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
-  const [exitoAccion, setExitoAccion] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aperturasRegistradasRef = useRef<Set<number>>(new Set());
+  const ultimoIndiceColaRef = useRef<number>(-1);
+
+  function mostrarToast(mensaje: string) {
+    if (toastTimerRef.current !== null) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMsg(mensaje);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMsg(null);
+      toastTimerRef.current = null;
+    }, 3500);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const { data: colaData, isLoading: cargandoCola } = useQuery({
     queryKey: ["documentos", "cola_revision"],
@@ -157,8 +184,69 @@ export function ResultadoPage() {
     setMostrarFormRechazo(false);
     setMotivoRechazo("");
     setErrorAccion(null);
-    setExitoAccion(null);
   }, [docIdSeleccionado]);
+
+  // Guardar ultimo indice conocido en la cola para que Anterior/Siguiente funcionen si el doc sale
+  useEffect(() => {
+    if (docIdSeleccionado !== null) {
+      const idx = cola.findIndex((c) => c.id === docIdSeleccionado);
+      if (idx >= 0) {
+        ultimoIndiceColaRef.current = idx;
+      }
+    }
+  }, [cola, docIdSeleccionado]);
+
+  function avanzarAlSiguientePendiente(idProcesado: number, mensajeToast: string) {
+    const idxActual = cola.findIndex((c) => c.id === idProcesado);
+    const restantes = cola.filter((c) => c.id !== idProcesado);
+
+    let siguienteId: number | null = null;
+    if (idxActual >= 0 && idxActual < cola.length - 1) {
+      siguienteId = cola[idxActual + 1].id;
+    } else if (restantes.length > 0) {
+      siguienteId = restantes[0].id;
+    }
+
+    // Actualizar cache local de pendientes inmediatamente para evitar rebote al navegar
+    queryClient.setQueryData<ListaDocumentosResponse>(
+      ["documentos", "cola_revision"],
+      (prev) => {
+        if (!prev) return prev;
+        const filtrados = prev.items.filter((item) => item.id !== idProcesado);
+        const estaba = filtrados.length !== prev.items.length;
+        return {
+          ...prev,
+          items: filtrados,
+          total: estaba ? Math.max(0, prev.total - 1) : prev.total,
+        };
+      }
+    );
+    queryClient.setQueryData<ListaDocumentosResponse>(
+      ["documentos", "pendientes_count"],
+      (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          total: Math.max(0, prev.total - 1),
+        };
+      }
+    );
+
+    queryClient.invalidateQueries({ queryKey: ["documentos"] });
+    queryClient.invalidateQueries({ queryKey: ["metricas"] });
+
+    setCampoEnCorreccion(null);
+    setMostrarFormRechazo(false);
+    setMotivoRechazo("");
+    setErrorAccion(null);
+    mostrarToast(mensajeToast);
+
+    if (siguienteId !== null) {
+      navigate(`/documentos/${siguienteId}`, { replace: true });
+    } else {
+      navigate("/revisar", { replace: true });
+    }
+  }
 
   const mutCorregir = useMutation({
     mutationFn: ({
@@ -176,7 +264,7 @@ export function ResultadoPage() {
       queryClient.invalidateQueries({ queryKey: ["metricas"] });
       setCampoEnCorreccion(null);
       setErrorAccion(null);
-      setExitoAccion("Valor actualizado y reglas verificadas.");
+      mostrarToast("Valor actualizado y reglas verificadas.");
     },
     onError: (err) => {
       setErrorAccion(err instanceof Error ? err.message : "No se pudo guardar la corrección.");
@@ -187,12 +275,13 @@ export function ResultadoPage() {
     mutationFn: () => validarDocumentoApi(docIdSeleccionado as number, false),
     onSuccess: (actualizado) => {
       queryClient.setQueryData(["documento", actualizado.id], actualizado);
-      queryClient.invalidateQueries({ queryKey: ["documentos"] });
-      queryClient.invalidateQueries({ queryKey: ["metricas"] });
-      setErrorAccion(null);
-      setExitoAccion("Documento confirmado y guardado en el historial.");
+      avanzarAlSiguientePendiente(
+        actualizado.id,
+        "Documento confirmado y guardado en el historial."
+      );
     },
     onError: (err) => {
+      queryClient.invalidateQueries({ queryKey: ["documento", docIdSeleccionado] });
       setErrorAccion(err instanceof Error ? err.message : "No se pudo confirmar el documento.");
     },
   });
@@ -201,14 +290,26 @@ export function ResultadoPage() {
     mutationFn: () => descartarDocumentoApi(docIdSeleccionado as number),
     onSuccess: (actualizado) => {
       queryClient.setQueryData(["documento", actualizado.id], actualizado);
-      queryClient.invalidateQueries({ queryKey: ["documentos"] });
-      queryClient.invalidateQueries({ queryKey: ["metricas"] });
-      setCampoEnCorreccion(null);
-      setErrorAccion(null);
-      setExitoAccion("Documento descartado y retirado de la cola.");
+      avanzarAlSiguientePendiente(actualizado.id, "Documento descartado.");
     },
     onError: (err) => {
       setErrorAccion(err instanceof Error ? err.message : "No se pudo descartar el documento.");
+    },
+  });
+
+  const mutReemplazarOriginal = useMutation({
+    mutationFn: () => reemplazarOriginalApi(docIdSeleccionado as number),
+    onSuccess: (actualizado) => {
+      queryClient.setQueryData(["documento", actualizado.id], actualizado);
+      queryClient.invalidateQueries({ queryKey: ["documentos"] });
+      queryClient.invalidateQueries({ queryKey: ["metricas"] });
+      setErrorAccion(null);
+      mostrarToast("Original descartado. Puedes continuar con este documento.");
+    },
+    onError: (err) => {
+      setErrorAccion(
+        err instanceof Error ? err.message : "No se pudo descartar el documento original."
+      );
     },
   });
 
@@ -219,7 +320,7 @@ export function ResultadoPage() {
       queryClient.invalidateQueries({ queryKey: ["documentos"] });
       queryClient.invalidateQueries({ queryKey: ["metricas"] });
       setErrorAccion(null);
-      setExitoAccion("Aviso de duplicado resuelto. El documento se mantiene en revisión.");
+      mostrarToast("Marcado como documento distinto. Ambos pueden confirmarse.");
     },
     onError: (err) => {
       setErrorAccion(err instanceof Error ? err.message : "No se pudo actualizar el documento.");
@@ -231,11 +332,10 @@ export function ResultadoPage() {
       pedirNuevaFotoApi(docIdSeleccionado as number, motivo),
     onSuccess: (actualizado) => {
       queryClient.setQueryData(["documento", actualizado.id], actualizado);
-      queryClient.invalidateQueries({ queryKey: ["documentos"] });
-      queryClient.invalidateQueries({ queryKey: ["metricas"] });
-      setCampoEnCorreccion(null);
-      setErrorAccion(null);
-      setExitoAccion("Marcado como requiere nueva foto. Visible en la cola y el historial.");
+      avanzarAlSiguientePendiente(
+        actualizado.id,
+        "Marcado como requiere nueva foto."
+      );
     },
     onError: (err) => {
       setErrorAccion(
@@ -249,13 +349,10 @@ export function ResultadoPage() {
       rechazarDocumentoApi(docIdSeleccionado as number, motivo),
     onSuccess: (actualizado) => {
       queryClient.setQueryData(["documento", actualizado.id], actualizado);
-      queryClient.invalidateQueries({ queryKey: ["documentos"] });
-      queryClient.invalidateQueries({ queryKey: ["metricas"] });
-      setCampoEnCorreccion(null);
-      setMostrarFormRechazo(false);
-      setMotivoRechazo("");
-      setErrorAccion(null);
-      setExitoAccion("Documento rechazado por error del proveedor. Quedó registrado en el historial.");
+      avanzarAlSiguientePendiente(
+        actualizado.id,
+        "Documento rechazado y registrado en el historial."
+      );
     },
     onError: (err) => {
       setErrorAccion(
@@ -282,6 +379,13 @@ export function ResultadoPage() {
     },
   });
 
+  const toastElemento = toastMsg ? (
+    <div className="toast-aviso" role="status" aria-live="polite">
+      <IconoCheckVerde size={16} />
+      <span>{toastMsg}</span>
+    </div>
+  ) : null;
+
   if (cargandoCola || (docIdSeleccionado && cargandoDoc)) {
     return (
       <div className="mesa-visor" style={{ minHeight: "calc(100vh - 60px)" }}>
@@ -289,6 +393,7 @@ export function ResultadoPage() {
           <span className="spinner" />
           <span>Cargando lectura del documento...</span>
         </div>
+        {toastElemento}
       </div>
     );
   }
@@ -297,9 +402,9 @@ export function ResultadoPage() {
     return (
       <div className="mesa-visor" style={{ minHeight: "calc(100vh - 60px)" }}>
         <div style={{ textAlign: "center", maxWidth: 440 }}>
-          <h2 style={{ margin: "0 0 8px" }}>No hay documentos pendientes por revisar</h2>
+          <h2 style={{ margin: "0 0 8px" }}>No quedan documentos por revisar</h2>
           <p style={{ color: "var(--texto-secundario)", margin: "0 0 20px" }}>
-            Todos los documentos subidos ya fueron revisados o confirmados. Puedes subir uno nuevo o revisar el historial.
+            Todos los documentos pendientes ya fueron revisados. Puedes subir un nuevo documento o consultar el historial.
           </p>
           <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
             <button type="button" className="btn btn-primario" onClick={() => navigate("/")}>
@@ -314,6 +419,7 @@ export function ResultadoPage() {
             </button>
           </div>
         </div>
+        {toastElemento}
       </div>
     );
   }
@@ -334,62 +440,67 @@ export function ResultadoPage() {
             Reintentar
           </button>
         </div>
+        {toastElemento}
       </div>
     );
   }
 
   return (
-    <VistaResultadoContenido
-      documento={documento}
-      cola={cola}
-      totalPendientesCola={totalPendientesCola}
-      campoEnCorreccion={campoEnCorreccion}
-      valorInput={valorInput}
-      motivoCorreccion={motivoCorreccion}
-      mostrarFormRechazo={mostrarFormRechazo}
-      motivoRechazo={motivoRechazo}
-      errorAccion={errorAccion}
-      exitoAccion={exitoAccion}
-      guardandoCampo={mutCorregir.isPending}
-      validando={mutValidar.isPending}
-      descartando={mutDescartar.isPending}
-      manteniendo={mutMantener.isPending}
-      pidiendoNuevaFoto={mutPedirNuevaFoto.isPending}
-      rechazando={mutRechazar.isPending}
-      subiendoOtraFoto={mutOtraFoto.isPending}
-      inputOtraFotoRef={inputOtraFotoRef}
-      onAbrirCorreccion={(nombre, valorSugeridoOActual, motivoInicial) => {
-        setErrorAccion(null);
-        setExitoAccion(null);
-        setMostrarFormRechazo(false);
-        setCampoEnCorreccion(nombre);
-        setValorInput(valorSugeridoOActual);
-        setMotivoCorreccion(motivoInicial);
-      }}
-      onCerrarCorreccion={() => {
-        setCampoEnCorreccion(null);
-        setMostrarFormRechazo(false);
-      }}
-      onCambiarValorInput={setValorInput}
-      onCambiarMotivoCorreccion={setMotivoCorreccion}
-      onAbrirFormRechazo={(motivoInicial) => {
-        setMotivoRechazo(motivoInicial);
-        setMostrarFormRechazo(true);
-      }}
-      onCerrarFormRechazo={() => setMostrarFormRechazo(false)}
-      onCambiarMotivoRechazo={setMotivoRechazo}
-      onGuardarCorreccion={(campo, valor, motivo) =>
-        mutCorregir.mutate({ campo, valor, motivo })
-      }
-      onValidar={() => mutValidar.mutate()}
-      onDescartar={() => mutDescartar.mutate()}
-      onMantener={() => mutMantener.mutate()}
-      onPedirNuevaFoto={(motivo) => mutPedirNuevaFoto.mutate(motivo)}
-      onRechazar={(motivo) => mutRechazar.mutate(motivo)}
-      onSubirOtraFoto={(file) => mutOtraFoto.mutate(file)}
-      onNavegarDoc={(id) => navigate(`/documentos/${id}`)}
-      onIrSubir={() => navigate("/")}
-    />
+    <>
+      <VistaResultadoContenido
+        documento={documento}
+        cola={cola}
+        totalPendientesCola={totalPendientesCola}
+        ultimoIndiceCola={ultimoIndiceColaRef.current}
+        campoEnCorreccion={campoEnCorreccion}
+        valorInput={valorInput}
+        motivoCorreccion={motivoCorreccion}
+        mostrarFormRechazo={mostrarFormRechazo}
+        motivoRechazo={motivoRechazo}
+        errorAccion={errorAccion}
+        guardandoCampo={mutCorregir.isPending}
+        validando={mutValidar.isPending}
+        descartando={mutDescartar.isPending}
+        reemplazandoOriginal={mutReemplazarOriginal.isPending}
+        manteniendo={mutMantener.isPending}
+        pidiendoNuevaFoto={mutPedirNuevaFoto.isPending}
+        rechazando={mutRechazar.isPending}
+        subiendoOtraFoto={mutOtraFoto.isPending}
+        inputOtraFotoRef={inputOtraFotoRef}
+        onAbrirCorreccion={(nombre, valorSugeridoOActual, motivoInicial) => {
+          setErrorAccion(null);
+          setMostrarFormRechazo(false);
+          setCampoEnCorreccion(nombre);
+          setValorInput(valorSugeridoOActual);
+          setMotivoCorreccion(motivoInicial);
+        }}
+        onCerrarCorreccion={() => {
+          setCampoEnCorreccion(null);
+          setMostrarFormRechazo(false);
+        }}
+        onCambiarValorInput={setValorInput}
+        onCambiarMotivoCorreccion={setMotivoCorreccion}
+        onAbrirFormRechazo={(motivoInicial) => {
+          setMotivoRechazo(motivoInicial);
+          setMostrarFormRechazo(true);
+        }}
+        onCerrarFormRechazo={() => setMostrarFormRechazo(false)}
+        onCambiarMotivoRechazo={setMotivoRechazo}
+        onGuardarCorreccion={(campo, valor, motivo) =>
+          mutCorregir.mutate({ campo, valor, motivo })
+        }
+        onValidar={() => mutValidar.mutate()}
+        onDescartar={() => mutDescartar.mutate()}
+        onReemplazarOriginal={() => mutReemplazarOriginal.mutate()}
+        onMantener={() => mutMantener.mutate()}
+        onPedirNuevaFoto={(motivo) => mutPedirNuevaFoto.mutate(motivo)}
+        onRechazar={(motivo) => mutRechazar.mutate(motivo)}
+        onSubirOtraFoto={(file) => mutOtraFoto.mutate(file)}
+        onNavegarDoc={(id) => navigate(`/documentos/${id}`)}
+        onIrSubir={() => navigate("/")}
+      />
+      {toastElemento}
+    </>
   );
 }
 
@@ -403,16 +514,17 @@ interface VistaResultadoContenidoProps {
     folio: string | null;
   }>;
   totalPendientesCola: number;
+  ultimoIndiceCola: number;
   campoEnCorreccion: string | null;
   valorInput: string;
   motivoCorreccion: MotivoCorreccion;
   mostrarFormRechazo: boolean;
   motivoRechazo: string;
   errorAccion: string | null;
-  exitoAccion: string | null;
   guardandoCampo: boolean;
   validando: boolean;
   descartando: boolean;
+  reemplazandoOriginal: boolean;
   manteniendo: boolean;
   pidiendoNuevaFoto: boolean;
   rechazando: boolean;
@@ -432,6 +544,7 @@ interface VistaResultadoContenidoProps {
   onGuardarCorreccion: (campo: string, valor: string, motivo: MotivoCorreccion) => void;
   onValidar: () => void;
   onDescartar: () => void;
+  onReemplazarOriginal: () => void;
   onMantener: () => void;
   onPedirNuevaFoto: (motivo?: string) => void;
   onRechazar: (motivo?: string) => void;
@@ -444,16 +557,17 @@ function VistaResultadoContenido({
   documento,
   cola,
   totalPendientesCola,
+  ultimoIndiceCola,
   campoEnCorreccion,
   valorInput,
   motivoCorreccion,
   mostrarFormRechazo,
   motivoRechazo,
   errorAccion,
-  exitoAccion,
   guardandoCampo,
   validando,
   descartando,
+  reemplazandoOriginal,
   manteniendo,
   pidiendoNuevaFoto,
   rechazando,
@@ -469,6 +583,7 @@ function VistaResultadoContenido({
   onGuardarCorreccion,
   onValidar,
   onDescartar,
+  onReemplazarOriginal,
   onMantener,
   onPedirNuevaFoto,
   onRechazar,
@@ -514,8 +629,19 @@ function VistaResultadoContenido({
   const textoConfirmar = tipoDoc === "factura" ? "Confirmar factura" : "Confirmar guía";
 
   const idxActual = cola.findIndex((c) => c.id === documento.id);
-  const docAnterior = idxActual > 0 ? cola[idxActual - 1] : null;
-  const docSiguiente = idxActual >= 0 && idxActual < cola.length - 1 ? cola[idxActual + 1] : null;
+  let docAnterior: (typeof cola)[number] | null = null;
+  let docSiguiente: (typeof cola)[number] | null = null;
+  if (idxActual >= 0) {
+    docAnterior = idxActual > 0 ? cola[idxActual - 1] : null;
+    docSiguiente = idxActual < cola.length - 1 ? cola[idxActual + 1] : null;
+  } else if (cola.length > 0) {
+    const posRef = ultimoIndiceCola >= 0 ? ultimoIndiceCola : 0;
+    docSiguiente = cola[Math.min(posRef, cola.length - 1)];
+    docAnterior =
+      posRef > 0
+        ? cola[Math.min(posRef - 1, cola.length - 1)]
+        : cola[cola.length - 1];
+  }
 
   const totalCampos = documento.campos.length;
   const camposVerificados = documento.campos.filter((c) => {
@@ -947,30 +1073,38 @@ function VistaResultadoContenido({
         <h1 style={{ margin: "2px 0 14px", fontSize: 25, fontWeight: 700 }}>{tituloDoc}</h1>
 
         {tieneDuplicadoPendiente && (
-          <div className="alerta alerta-ambar" style={{ flexDirection: "column", marginBottom: 14 }}>
+          <div className="alerta alerta-ambar" style={{ flexDirection: "column", gap: 10, marginBottom: 14 }}>
             <span>
               {documento.duplicado_info
                 ? mensajeDuplicado(documento.duplicado_info)
                 : "Posible documento duplicado"}
             </span>
-            <div style={{ display: "flex", gap: 8, width: "100%" }}>
+            <div className="duplicado-acciones">
               <button
                 type="button"
-                className="btn btn-secundario btn-sm"
-                style={{ flex: 1 }}
-                disabled={descartando || manteniendo}
-                onClick={onDescartar}
+                className="btn btn-primario btn-sm btn-ancho"
+                disabled={descartando || manteniendo || reemplazandoOriginal}
+                onClick={onReemplazarOriginal}
               >
-                {descartando ? "Descartando..." : "Descartar"}
+                {reemplazandoOriginal
+                  ? "Descartando original..."
+                  : "Quedarme con este y descartar el original"}
               </button>
               <button
                 type="button"
-                className="btn btn-contorno btn-sm"
-                style={{ flex: 1 }}
-                disabled={descartando || manteniendo}
+                className="btn btn-secundario btn-sm btn-ancho"
+                disabled={descartando || manteniendo || reemplazandoOriginal}
+                onClick={onDescartar}
+              >
+                {descartando ? "Descartando..." : "Descartar este"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-contorno btn-sm btn-ancho"
+                disabled={descartando || manteniendo || reemplazandoOriginal}
                 onClick={onMantener}
               >
-                {manteniendo ? "Guardando..." : "Mantener"}
+                {manteniendo ? "Guardando..." : "Son documentos distintos"}
               </button>
             </div>
           </div>
@@ -1122,11 +1256,6 @@ function VistaResultadoContenido({
             <span>{errorAccion}</span>
           </div>
         )}
-        {exitoAccion && (
-          <div className="alerta alerta-verde" style={{ marginBottom: 12 }}>
-            <span>{exitoAccion}</span>
-          </div>
-        )}
 
         <button
           type="button"
@@ -1182,11 +1311,6 @@ function VistaResultadoContenido({
               </div>
             </div>
 
-            {exitoAccion && (
-              <div className="alerta alerta-verde">
-                <span>{exitoAccion}</span>
-              </div>
-            )}
             {errorAccion && (
               <div className="alerta alerta-coral" role="alert">
                 <span>{errorAccion}</span>
@@ -1203,30 +1327,45 @@ function VistaResultadoContenido({
                       : "Posible documento duplicado"}
                   </span>
                 </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <div className="duplicado-acciones">
                   <button
                     type="button"
-                    className="btn btn-secundario btn-sm"
-                    disabled={descartando || manteniendo}
-                    onClick={onDescartar}
+                    className="btn btn-primario btn-sm btn-ancho"
+                    disabled={descartando || manteniendo || reemplazandoOriginal}
+                    onClick={onReemplazarOriginal}
                   >
-                    {descartando ? "Descartando..." : "Descartar"}
+                    {reemplazandoOriginal
+                      ? "Descartando original..."
+                      : "Quedarme con este y descartar el original"}
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-contorno btn-sm"
-                    disabled={descartando || manteniendo}
-                    onClick={onMantener}
-                  >
-                    {manteniendo ? "Guardando..." : "Mantener"}
-                  </button>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="btn btn-secundario btn-sm"
+                      style={{ flex: 1 }}
+                      disabled={descartando || manteniendo || reemplazandoOriginal}
+                      onClick={onDescartar}
+                    >
+                      {descartando ? "Descartando..." : "Descartar este"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-contorno btn-sm"
+                      style={{ flex: 1 }}
+                      disabled={descartando || manteniendo || reemplazandoOriginal}
+                      onClick={onMantener}
+                    >
+                      {manteniendo ? "Guardando..." : "Son documentos distintos"}
+                    </button>
+                  </div>
                   {documento.duplicado_de && (
                     <button
                       type="button"
                       className="btn btn-contorno btn-sm"
+                      style={{ alignSelf: "flex-start" }}
                       onClick={() => onNavegarDoc(documento.duplicado_de as number)}
                     >
-                      Ver original
+                      Ver documento original
                     </button>
                   )}
                 </div>
@@ -1404,7 +1543,7 @@ function VistaResultadoContenido({
 
               <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--texto-apagado)" }}>
                 {tieneDuplicadoPendiente
-                  ? "Resuelve el aviso de duplicado (Descartar o Mantener) antes de confirmar."
+                  ? "Resuelve el aviso de duplicado antes de confirmar."
                   : esRechazado
                     ? "Documento rechazado por error del proveedor. Puedes consultarlo en el historial."
                     : esDescartado
