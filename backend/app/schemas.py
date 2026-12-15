@@ -106,11 +106,13 @@ class ResumenValidacion(BaseModel):
 
 
 class MetadatosExtraccion(BaseModel):
+    proveedor: str = "gemini"
     modelo_ia: str
     version_prompt: str
     latencia_ms: int
     tokens_entrada: int | None = None
     tokens_salida: int | None = None
+    costo_usd: float | None = None
     uso_respaldo: bool = False
 
 

@@ -28,6 +28,7 @@ leeguia_software/
       env.py
       versions/
         0001_esquema_inicial.py
+        0002_agregar_costo_usd.py
     app/
       main.py
       config.py
@@ -39,6 +40,10 @@ leeguia_software/
       reglas.py
       ia/
         extractor.py
+        proveedores/
+          base.py
+          gemini.py
+          openrouter.py
       routers/
         extraccion.py
     tests/
@@ -46,6 +51,7 @@ leeguia_software/
       test_normalizacion.py
       test_preprocesamiento.py
       test_extraccion.py
+      test_openrouter.py
       test_evaluacion.py
   data/
     generar_dataset.py
@@ -63,7 +69,7 @@ leeguia_software/
 
 - Python 3.12 o superior disponible en `PATH`.
 - Docker Desktop en ejecucion (incluye `docker compose`).
-- Una clave de API de Google Gemini (`GEMINI_API_KEY`).
+- Clave de API de Google Gemini (`GEMINI_API_KEY`) y/o de OpenRouter (`OPENROUTER_API_KEY`).
 
 ## Puesta en marcha en Windows (PowerShell)
 
@@ -75,17 +81,32 @@ Todos los comandos siguientes se ejecutan desde PowerShell en la raiz del reposi
 Copy-Item .env.example .env
 ```
 
-Abre `.env` y completa al menos:
+Abre `.env` y configura el proveedor principal y, opcionalmente, el respaldo:
 
 ```dotenv
+# Proveedor principal y respaldo opcional (gemini | openrouter)
+PROVEEDOR_IA=gemini
+PROVEEDOR_IA_RESPALDO=
+
+# Google Gemini directo
 GEMINI_API_KEY=tu_clave_real_de_gemini
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_MODEL_RESPALDO=
 GEMINI_TIMEOUT_S=30
+
+# OpenRouter (API compatible con OpenAI)
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=google/gemini-3.5-flash-lite
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+
+# Tipo de cambio para reporte de costos en CLP
+USD_CLP=950
 ```
 
-- `GEMINI_MODEL_RESPALDO` es opcional: si se configura y el modelo principal agota los reintentos por error `503` o `timeout`, el extractor intenta una vez con el modelo de respaldo y registra en el resultado cual modelo respondio finalmente.
-- Nunca subas `.env` al repositorio ni escribas la clave en el codigo fuente.
+- `PROVEEDOR_IA_RESPALDO` (opcional: `gemini` u `openrouter`) permite respaldo entre proveedores: si el proveedor principal agota los intentos por `503` o `timeout`, el extractor intenta una vez con el respaldo y registra en los metadatos que proveedor y modelo respondieron finalmente.
+- Si usas `PROVEEDOR_IA=gemini` sin `PROVEEDOR_IA_RESPALDO`, tambien puedes configurar `GEMINI_MODEL_RESPALDO` para respaldo entre modelos dentro de Gemini.
+- OpenRouter informa el costo por llamada en `usage.cost` (registrado en `costo_usd`); Gemini directo devuelve `costo_usd: null`.
+- Nunca subas `.env` al repositorio ni escribas claves en el codigo fuente.
 
 ### 2. Levantar PostgreSQL 16 con Docker Compose
 
@@ -104,14 +125,14 @@ python -m venv .venv
 pip install -r backend\requirements.txt
 ```
 
-Si PowerShell bloquea la ejecucion del script de activacion, habilitalo para el usuario actual (o solo para la sesion) y vuelve a activar:
+Si PowerShell bloquea la ejecucion del script de activacion, habilitalo para la sesion y vuelve a activar:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 4. Ejecutar la migracion inicial con Alembic
+### 4. Ejecutar las migraciones con Alembic
 
 Con PostgreSQL levantado y el entorno virtual activo:
 
@@ -121,7 +142,7 @@ alembic upgrade head
 Set-Location ..
 ```
 
-Esto crea las tablas `usuarios`, `documentos`, `campos`, `items` y `correcciones` en PostgreSQL.
+Esto aplica el esquema inicial (`usuarios`, `documentos`, `campos`, `items`, `correcciones`) y agrega la columna `costo_usd` en `documentos`.
 
 ### 5. Ejecutar las pruebas unitarias
 
@@ -133,7 +154,7 @@ pytest -v
 Set-Location ..
 ```
 
-Las pruebas cubren reglas deterministas (RUT modulo 11, IVA 19 %, neto + IVA = total, suma de items), normalizacion en el backend (RUT, montos y fechas), conversion de PDF a imagen con PyMuPDF, timeouts y modelo de respaldo en Gemini, endpoint `POST /extraer-prueba` y script de evaluacion.
+Las pruebas cubren reglas deterministas (RUT modulo 11, IVA 19 %, neto + IVA = total, suma de items), normalizacion en el backend (RUT, montos y fechas), conversion de PDF a imagen con PyMuPDF, proveedores Gemini y OpenRouter (simulado sin llamadas reales), respaldo entre proveedores, timeouts, endpoint `POST /extraer-prueba` y script de evaluacion con costos.
 
 ### 6. Levantar el servidor FastAPI en el puerto 8001
 
@@ -150,10 +171,10 @@ Verifica que la API responde en `http://localhost:8001/health`.
 
 1. Abre `http://localhost:8001/docs` en el navegador.
 2. Despliega `POST /extraer-prueba` y haz clic en **Try it out**.
-3. Selecciona una imagen (`JPEG`, `PNG`, `WEBP`) o un archivo `PDF` de una guia de despacho o factura en el campo `archivo`. Si envias un PDF, el backend convierte la primera pagina a PNG con PyMuPDF antes de llamar al modelo.
+3. Selecciona una imagen (`JPEG`, `PNG`, `WEBP`) o un archivo `PDF` de una guia de despacho o factura en el campo `archivo`. Si envias un PDF, el backend convierte la primera pagina a PNG con PyMuPDF antes de llamar al proveedor de IA.
 4. Haz clic en **Execute**.
 
-Antes de aplicar las reglas y devolver la respuesta, el backend normaliza RUT a `12345678-9` (sin puntos y DV en mayuscula), montos a enteros en pesos y fechas a `YYYY-MM-DD`. Ante un timeout, el endpoint corta la peticion y responde `504` con `{"estado": "error", "motivo": "..."}`.
+Antes de aplicar las reglas y devolver la respuesta, el backend normaliza RUT a `12345678-9`, montos a enteros y fechas a `YYYY-MM-DD`. Los metadatos incluyen `proveedor`, `modelo_ia`, `version_prompt`, `latencia_ms`, `tokens_entrada`, `tokens_salida`, `costo_usd` y `uso_respaldo`. Ante un timeout, el endpoint corta la peticion y responde `504` con `{"estado": "error", "motivo": "..."}`.
 
 Tambien puedes probarlo desde PowerShell con `curl.exe`:
 
@@ -177,49 +198,44 @@ Desde la raiz del proyecto con el entorno virtual activo:
 python data\generar_dataset.py
 ```
 
-Opcionalmente puedes cambiar la semilla con `--semilla`:
-
-```powershell
-python data\generar_dataset.py --semilla 20261215
-```
-
 ## Correr la evaluacion del modelo
 
-El script `eval/evaluar.py` recorre `data/prueba/` o `data/dificil/`, extrae cada documento usando el mismo extractor del backend (incluyendo conversion de PDF, normalizacion, reintentos y respaldo opcional) y compara los 6 campos criticos (`rut_emisor`, `folio`, `fecha_emision`, `neto`, `iva`, `total`) contra `clave.json`.
-
-Desde la raiz del proyecto con el entorno virtual activo y `.env` configurado:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-python eval\evaluar.py --conjunto prueba --pausa 5
-```
+El script `eval/evaluar.py` recorre `data/prueba/` o `data/dificil/`, extrae cada documento usando el mismo extractor del backend (incluyendo conversion de PDF, normalizacion, reintentos y respaldo) y compara los 6 campos criticos (`rut_emisor`, `folio`, `fecha_emision`, `neto`, `iva`, `total`) contra `clave.json`.
 
 Opciones disponibles:
 
+- `--proveedor`: `gemini` u `openrouter` (por defecto usa `PROVEEDOR_IA` de `.env`).
 - `--conjunto`: `prueba` o `dificil` (por defecto `prueba`).
-- `--archivos`: lista de nombres de archivo especificos para re-evaluar solo esos casos (por ejemplo, documentos que fallaron por 503).
-- `--modelo`: nombre del modelo Gemini a evaluar (por defecto usa `GEMINI_MODEL` definido en `.env`).
+- `--archivos`: lista de nombres de archivo especificos para re-evaluar solo esos casos.
+- `--modelo`: nombre del modelo (por defecto usa `GEMINI_MODEL` u `OPENROUTER_MODEL` segun el proveedor).
 - `--pausa`: pausa en segundos entre llamadas a la API (por defecto `5`).
-- `--max-intentos`: maximo de intentos en el modelo principal por documento (por defecto `3`). Ante `timeout`, `429`, `500` o `503` aplica espera creciente; si agota intentos por `503` o `timeout` y `GEMINI_MODEL_RESPALDO` esta configurado, intenta una vez con el respaldo.
-- `--timeout`: timeout por llamada en segundos (por defecto usa `GEMINI_TIMEOUT_S`, valor `30`).
+- `--max-intentos`: maximo de intentos en el proveedor principal por documento (por defecto `3`). Reintenta ante `429`, `500`, `502`, `503` y `timeout` con espera creciente; si agota intentos por `503` o `timeout`, intenta una vez con el respaldo configurado.
+- `--timeout`: timeout por llamada en segundos (por defecto `GEMINI_TIMEOUT_S`, valor `30`).
 - `--limite`: limita la cantidad de documentos a evaluar.
 
 Ejemplos en PowerShell:
 
 ```powershell
-# Evaluar el conjunto dificil
-python eval\evaluar.py --conjunto dificil --pausa 5
+# Evaluar con Gemini directo sobre prueba
+python eval\evaluar.py --proveedor gemini --conjunto prueba --pausa 5
 
-# Repetir solo algunos documentos especificos de prueba
-python eval\evaluar.py --conjunto prueba --archivos doc_024.pdf doc_031.jpg doc_044.jpg --pausa 5 --max-intentos 4
+# Evaluar con OpenRouter sobre prueba y medir costos USD/CLP
+python eval\evaluar.py --proveedor openrouter --conjunto prueba --pausa 2
+
+# Evaluar el conjunto dificil con OpenRouter
+python eval\evaluar.py --proveedor openrouter --conjunto dificil --pausa 2
+
+# Repetir solo algunos documentos especificos
+python eval\evaluar.py --proveedor openrouter --conjunto prueba --archivos doc_024.pdf doc_031.jpg --max-intentos 3
 ```
 
 Cada documento se escribe de forma incremental en `eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.csv` apenas termina, mostrando la hora local de cada llamada. Al concluir, genera el resumen en `eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.md` separando:
 
-- Disponibilidad (% que respondio dentro de los intentos), documentos que necesitaron reintento y total de reintentos por tipo (`503`, `429`, `timeout`, `500`).
+- Disponibilidad (% que respondio dentro de los intentos), documentos que necesitaron reintento y total de reintentos por tipo (`503`, `502`, `429`, `timeout`, `500`).
 - Exactitud por campo, exactitud global y % de documentos completos calculados unicamente sobre los documentos que respondieron.
 - Exactitud de campos con confianza >= 80 frente a < 80.
 - Latencia media, mediana (p50) y p95, ademas de tokens medios.
+- Costo medio por documento, costo total y costo estimado por 1.000 documentos en USD y CLP (segun `USD_CLP`).
 
 ## Detener los servicios
 

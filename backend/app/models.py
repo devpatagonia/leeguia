@@ -88,6 +88,7 @@ class Documento(Base):
     tokens_entrada: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tokens_salida: Mapped[int | None] = mapped_column(Integer, nullable=True)
     latencia_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    costo_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 8), nullable=True)
 
     subido_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

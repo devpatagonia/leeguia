@@ -175,7 +175,13 @@ class TestNormalizacionIntegradaEnBackend:
                     ),
                 )
 
-        settings = Settings(gemini_api_key="clave-prueba", gemini_model="modelo-prueba")
+        settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
+            gemini_api_key="clave-prueba",
+            gemini_model="modelo-prueba",
+            gemini_model_respaldo="",
+        )
         resultado = extraer_documento_desde_imagen(
             imagen_bytes=b"\x89PNG\r\n\x1a\nfake",
             mime_type="image/png",

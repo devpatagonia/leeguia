@@ -92,7 +92,13 @@ class TestReintentosYRespaldo:
                 raise ErrorTimeoutIA("Tiempo de espera agotado (30 s)")
             return _resultado_fake()
 
-        settings = Settings(gemini_api_key="clave-test", gemini_model="modelo-test")
+        settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
+            gemini_api_key="clave-test",
+            gemini_model="modelo-test",
+            gemini_model_respaldo="",
+        )
         res = extraer_con_reintentos(
             imagen_bytes=b"\x89PNG\r\n\x1a\n123",
             mime_type="image/png",
@@ -135,7 +141,13 @@ class TestReintentosYRespaldo:
                 raise ErrorExtraccionIA(mensaje_error)
             return _resultado_fake()
 
-        settings = Settings(gemini_api_key="clave-test", gemini_model="modelo-test")
+        settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
+            gemini_api_key="clave-test",
+            gemini_model="modelo-test",
+            gemini_model_respaldo="",
+        )
         res = extraer_con_reintentos(
             imagen_bytes=b"\x89PNG\r\n\x1a\n123",
             mime_type="image/png",
@@ -162,6 +174,8 @@ class TestReintentosYRespaldo:
             raise ErrorTimeoutIA("Tiempo de espera agotado (30 s)")
 
         settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
             gemini_api_key="clave-test",
             gemini_model="modelo-test",
             gemini_model_respaldo="",
@@ -193,6 +207,8 @@ class TestReintentosYRespaldo:
             return _resultado_fake(modelo_ia=modelo)
 
         settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
             gemini_api_key="clave-test",
             gemini_model="modelo-principal",
             gemini_model_respaldo="modelo-respaldo",
@@ -309,6 +325,8 @@ class TestEvaluacionCompleta:
             )
 
         settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
             gemini_api_key="clave-test",
             gemini_model="gemini-test",
             gemini_model_respaldo="",
@@ -401,7 +419,13 @@ class TestEvaluacionCompleta:
             ],
         )
 
-        settings = Settings(gemini_api_key="clave-test", gemini_model="gemini-test")
+        settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
+            gemini_api_key="clave-test",
+            gemini_model="gemini-test",
+            gemini_model_respaldo="",
+        )
         metricas, ruta_csv, ruta_md = evaluar_conjunto(
             dir_prueba=dir_dificil,
             dir_salida=dir_salida,

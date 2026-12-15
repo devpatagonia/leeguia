@@ -88,8 +88,11 @@ class TestExtractorIA:
         )
         cliente_fake = _ClienteFakeGemini(respuesta=respuesta_fake)
         settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
             gemini_api_key="clave-de-prueba",
             gemini_model="modelo-desde-env",
+            gemini_model_respaldo="",
         )
 
         resultado = extraer_documento_desde_imagen(
@@ -109,7 +112,13 @@ class TestExtractorIA:
         assert cliente_fake.llamadas[0]["model"] == "modelo-desde-env"
 
     def test_falla_si_falta_gemini_model(self) -> None:
-        settings = Settings(gemini_api_key="clave-de-prueba", gemini_model="")
+        settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
+            gemini_api_key="clave-de-prueba",
+            gemini_model="",
+            gemini_model_respaldo="",
+        )
         with pytest.raises(ErrorConfiguracionIA):
             extraer_documento_desde_imagen(
                 imagen_bytes=b"img",
@@ -119,7 +128,13 @@ class TestExtractorIA:
 
     def test_falla_si_api_lanza_excepcion(self) -> None:
         cliente_fake = _ClienteFakeGemini(error=RuntimeError("error interno de red"))
-        settings = Settings(gemini_api_key="clave-de-prueba", gemini_model="modelo-test")
+        settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
+            gemini_api_key="clave-de-prueba",
+            gemini_model="modelo-test",
+            gemini_model_respaldo="",
+        )
         with pytest.raises(ErrorExtraccionIA):
             extraer_documento_desde_imagen(
                 imagen_bytes=b"img",
@@ -139,8 +154,11 @@ class TestExtractorIA:
     def test_extractor_lanza_error_timeout_si_httpx_expira(self) -> None:
         cliente_fake = _ClienteFakeGemini(error=httpx.ReadTimeout("timed out"))
         settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
             gemini_api_key="clave-de-prueba",
             gemini_model="modelo-test",
+            gemini_model_respaldo="",
             gemini_timeout_s=12.0,
         )
         with pytest.raises(ErrorTimeoutIA) as exc_info:
@@ -156,8 +174,11 @@ class TestExtractorIA:
     def test_extractor_corta_llamada_colgada_por_timeout(self) -> None:
         cliente_colgado = _ClienteFakeGemini(demora_s=1.5)
         settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
             gemini_api_key="clave-de-prueba",
             gemini_model="modelo-test",
+            gemini_model_respaldo="",
             gemini_timeout_s=0.1,
         )
         inicio = time.perf_counter()
@@ -196,6 +217,8 @@ class TestExtractorIA:
             }
         )
         settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
             gemini_api_key="clave-de-prueba",
             gemini_model="modelo-principal",
             gemini_model_respaldo="modelo-respaldo",
@@ -229,6 +252,8 @@ class TestExtractorIA:
             }
         )
         settings = Settings(
+            proveedor_ia="gemini",
+            proveedor_ia_respaldo="",
             gemini_api_key="clave-de-prueba",
             gemini_model="modelo-principal",
             gemini_model_respaldo="modelo-respaldo",

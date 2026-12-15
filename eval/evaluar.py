@@ -1,8 +1,9 @@
 """Evaluacion del extractor de IA de LeeGuia sobre conjuntos sinteticos.
 
 Recorre data/prueba/ o data/dificil/, ejecuta el extractor del backend con
-reintentos y respaldo opcional, separa disponibilidad de exactitud, calcula
-latencia (media, mediana y p95) y guarda:
+reintentos y respaldo opcional (Gemini directo u OpenRouter), separa
+disponibilidad de exactitud, calcula latencia (media, mediana y p95),
+reporta costos en USD y CLP y guarda:
 - eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.csv (incremental)
 - eval/resultados/<modelo>_<conjunto>_<YYYY-MM-DD_HHMM>.md
 """
@@ -27,10 +28,13 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.config import Settings, get_settings  # noqa: E402
 from app.ia.extractor import (  # noqa: E402
+    PROVEEDORES_VALIDOS,
     VERSION_PROMPT,
     clasificar_error_reintentable,
     extraer_con_reintentos_y_respaldo,
     extraer_documento_desde_imagen,
+    resolver_modelo_por_proveedor,
+    resolver_respaldo,
 )
 from app.normalizacion import (  # noqa: E402
     normalizar_extraccion,
@@ -63,6 +67,7 @@ def extraer_con_reintentos(
     mime_type: str,
     modelo: str,
     settings: Settings,
+    proveedor: str | None = None,
     max_intentos: int = 3,
     espera_base_reintento: float = 10.0,
     extractor_fn: Callable[..., ResultadoExtraccionIA] = extraer_documento_desde_imagen,
@@ -81,6 +86,7 @@ def extraer_con_reintentos(
         mime_type=mime_type,
         settings=settings,
         modelo_override=modelo,
+        proveedor_override=proveedor,
         max_intentos=max_intentos,
         espera_base_reintento=espera_base_reintento,
         extractor_fn=extractor_fn,
@@ -110,6 +116,11 @@ def comparar_documento(
 ) -> dict[str, Any]:
     """Compara los campos criticos normalizados de un documento contra clave.json."""
     stats = estadisticas or {}
+    proveedor_respondio = (
+        resultado.metadatos.proveedor
+        if resultado is not None
+        else stats.get("proveedor_respondio", "")
+    )
     modelo_respondio = (
         resultado.metadatos.modelo_ia
         if resultado is not None
@@ -126,11 +137,13 @@ def comparar_documento(
         "formato": clave_doc.get("formato", Path(clave_doc["archivo"]).suffix.lstrip(".")),
         "plantilla": clave_doc.get("plantilla", ""),
         "estado": "ok" if resultado is not None else "error",
+        "proveedor_respondio": proveedor_respondio,
         "modelo_respondio": modelo_respondio,
         "uso_respaldo": uso_respaldo,
         "intentos": int(stats.get("intentos", 1)),
         "necesito_reintento": bool(stats.get("necesito_reintento", False)),
         "reintentos_503": int(stats.get("reintentos_503", 0)),
+        "reintentos_502": int(stats.get("reintentos_502", 0)),
         "reintentos_429": int(stats.get("reintentos_429", 0)),
         "reintentos_timeout": int(stats.get("reintentos_timeout", 0)),
         "reintentos_500": int(stats.get("reintentos_500", 0)),
@@ -138,6 +151,7 @@ def comparar_documento(
         "latencia_ms": resultado.metadatos.latencia_ms if resultado is not None else None,
         "tokens_entrada": resultado.metadatos.tokens_entrada if resultado is not None else None,
         "tokens_salida": resultado.metadatos.tokens_salida if resultado is not None else None,
+        "costo_usd": resultado.metadatos.costo_usd if resultado is not None else None,
         "campos": {},
     }
 
@@ -199,8 +213,9 @@ def _percentil(valores: list[int | float], p: float) -> float | None:
 def calcular_metricas(
     resultados_docs: list[dict[str, Any]],
     umbral_confianza: int = 80,
+    usd_clp: float = 950.0,
 ) -> dict[str, Any]:
-    """Calcula disponibilidad, reintentos, latencia (media/mediana/p95) y exactitud.
+    """Calcula disponibilidad, reintentos, latencia (media/mediana/p95), costos y exactitud.
 
     La exactitud por campo, exactitud global y % de documentos con todos los campos
     criticos correctos se calculan exclusivamente sobre los documentos que respondieron.
@@ -214,10 +229,13 @@ def calcular_metricas(
 
     docs_con_reintento = sum(1 for d in resultados_docs if d.get("necesito_reintento"))
     reintentos_503 = sum(int(d.get("reintentos_503", 0)) for d in resultados_docs)
+    reintentos_502 = sum(int(d.get("reintentos_502", 0)) for d in resultados_docs)
     reintentos_429 = sum(int(d.get("reintentos_429", 0)) for d in resultados_docs)
     reintentos_timeout = sum(int(d.get("reintentos_timeout", 0)) for d in resultados_docs)
     reintentos_500 = sum(int(d.get("reintentos_500", 0)) for d in resultados_docs)
-    reintentos_total = reintentos_503 + reintentos_429 + reintentos_timeout + reintentos_500
+    reintentos_total = (
+        reintentos_503 + reintentos_502 + reintentos_429 + reintentos_timeout + reintentos_500
+    )
 
     por_campo: dict[str, dict[str, Any]] = {}
     total_campos_correctos = 0
@@ -265,6 +283,35 @@ def calcular_metricas(
         if d["tokens_entrada"] is not None and d["tokens_salida"] is not None
     ]
 
+    costos_usd = [
+        float(d["costo_usd"]) for d in docs_respondieron if d.get("costo_usd") is not None
+    ]
+    if costos_usd:
+        costo_total_usd = sum(costos_usd)
+        costo_medio_usd = costo_total_usd / len(costos_usd)
+        costo_1000_usd = costo_medio_usd * 1000.0
+        costos = {
+            "documentos_con_costo": len(costos_usd),
+            "usd_clp": usd_clp,
+            "costo_medio_usd": round(costo_medio_usd, 8),
+            "costo_medio_clp": round(costo_medio_usd * usd_clp, 2),
+            "costo_total_usd": round(costo_total_usd, 8),
+            "costo_total_clp": round(costo_total_usd * usd_clp, 2),
+            "costo_1000_docs_usd": round(costo_1000_usd, 4),
+            "costo_1000_docs_clp": round(costo_1000_usd * usd_clp, 0),
+        }
+    else:
+        costos = {
+            "documentos_con_costo": 0,
+            "usd_clp": usd_clp,
+            "costo_medio_usd": None,
+            "costo_medio_clp": None,
+            "costo_total_usd": None,
+            "costo_total_clp": None,
+            "costo_1000_docs_usd": None,
+            "costo_1000_docs_clp": None,
+        }
+
     return {
         "total_documentos": total_docs,
         "documentos_ok": docs_ok,
@@ -282,6 +329,7 @@ def calcular_metricas(
         },
         "reintentos_por_tipo": {
             "503": reintentos_503,
+            "502": reintentos_502,
             "429": reintentos_429,
             "timeout": reintentos_timeout,
             "500": reintentos_500,
@@ -304,6 +352,7 @@ def calcular_metricas(
         "tokens_entrada_medios": _media(tok_in),
         "tokens_salida_medios": _media(tok_out),
         "tokens_totales_medios": _media(tok_tot),
+        "costos": costos,
         "umbral_confianza": umbral_confianza,
         "exactitud_confianza_alta": {
             "correctos": conf_alta_ok,
@@ -324,11 +373,13 @@ def _columnas_csv() -> list[str]:
         "formato",
         "plantilla",
         "estado",
+        "proveedor_respondio",
         "modelo_respondio",
         "uso_respaldo",
         "intentos",
         "necesito_reintento",
         "reintentos_503",
+        "reintentos_502",
         "reintentos_429",
         "reintentos_timeout",
         "reintentos_500",
@@ -337,6 +388,7 @@ def _columnas_csv() -> list[str]:
         "latencia_ms",
         "tokens_entrada",
         "tokens_salida",
+        "costo_usd",
         "error",
     ]
     for campo in CAMPOS_CRITICOS:
@@ -357,11 +409,13 @@ def _fila_a_dict_csv(doc: dict[str, Any]) -> dict[str, Any]:
         "formato": doc["formato"],
         "plantilla": doc["plantilla"],
         "estado": doc["estado"],
+        "proveedor_respondio": doc.get("proveedor_respondio", ""),
         "modelo_respondio": doc.get("modelo_respondio", ""),
         "uso_respaldo": doc.get("uso_respaldo", False),
         "intentos": doc.get("intentos", 1),
         "necesito_reintento": doc.get("necesito_reintento", False),
         "reintentos_503": doc.get("reintentos_503", 0),
+        "reintentos_502": doc.get("reintentos_502", 0),
         "reintentos_429": doc.get("reintentos_429", 0),
         "reintentos_timeout": doc.get("reintentos_timeout", 0),
         "reintentos_500": doc.get("reintentos_500", 0),
@@ -370,6 +424,7 @@ def _fila_a_dict_csv(doc: dict[str, Any]) -> dict[str, Any]:
         "latencia_ms": doc["latencia_ms"] if doc["latencia_ms"] is not None else "",
         "tokens_entrada": doc["tokens_entrada"] if doc["tokens_entrada"] is not None else "",
         "tokens_salida": doc["tokens_salida"] if doc["tokens_salida"] is not None else "",
+        "costo_usd": f"{doc['costo_usd']:.8f}" if doc.get("costo_usd") is not None else "",
         "error": doc["error"],
     }
     for campo in CAMPOS_CRITICOS:
@@ -416,14 +471,30 @@ def _fmt_num(valor: float | None, sufijo: str = "") -> str:
     return f"{valor:.1f}{sufijo}"
 
 
+def _fmt_usd(valor: float | None, decimales: int = 6) -> str:
+    if valor is None:
+        return "N/A"
+    return f"USD {valor:.{decimales}f}"
+
+
+def _fmt_clp(valor: float | None, decimales: int = 2) -> str:
+    if valor is None:
+        return "N/A"
+    if decimales == 0:
+        return "CLP " + f"{round(valor):,}".replace(",", ".")
+    entero, frac = f"{valor:,.{decimales}f}".split(".")
+    return f"CLP {entero.replace(',', '.')},{frac}"
+
+
 def construir_resumen_markdown(
+    proveedor: str,
     modelo: str,
     conjunto: str,
     fecha_hora: str,
     metricas: dict[str, Any],
     resultados_docs: list[dict[str, Any]],
     ruta_csv: Path,
-    modelo_respaldo: str = "",
+    respaldo_desc: str = "",
 ) -> str:
     umbral = metricas["umbral_confianza"]
     disp = metricas["disponibilidad"]
@@ -433,14 +504,16 @@ def construir_resumen_markdown(
     docs_all = metricas["documentos_todos_correctos"]
     conf_alta = metricas["exactitud_confianza_alta"]
     conf_baja = metricas["exactitud_confianza_baja"]
+    costos = metricas["costos"]
 
     lineas = [
         f"# Evaluacion de extraccion: {modelo} ({conjunto})",
         "",
         f"- Fecha y hora: {fecha_hora}",
         f"- Conjunto: `{conjunto}`",
+        f"- Proveedor principal: `{proveedor}`",
         f"- Modelo principal: `{modelo}`",
-        f"- Modelo de respaldo: `{modelo_respaldo or 'no configurado'}`",
+        f"- Respaldo configurado: `{respaldo_desc or 'no configurado'}`",
         f"- Version de prompt: `{VERSION_PROMPT}`",
         f"- Detalle CSV: `{ruta_csv.name}`",
         "",
@@ -450,9 +523,10 @@ def construir_resumen_markdown(
         "| --- | --- |",
         f"| Disponibilidad (respondieron dentro de los intentos) | {_fmt_pct(disp['porcentaje'])} ({disp['respondieron']}/{disp['total']}) |",
         f"| Documentos fallidos (sin respuesta tras reintentos) | {metricas['documentos_error']}/{metricas['total_documentos']} |",
-        f"| Documentos resueltos con modelo de respaldo | {metricas['documentos_respaldo']} |",
+        f"| Documentos resueltos con respaldo | {metricas['documentos_respaldo']} |",
         f"| Documentos que necesitaron reintento | {reint_docs['cantidad']}/{reint_docs['total']} ({_fmt_pct(reint_docs['porcentaje'])}) |",
         f"| Total de reintentos por 503 | {reint_tipo['503']} |",
+        f"| Total de reintentos por 502 | {reint_tipo['502']} |",
         f"| Total de reintentos por 429 | {reint_tipo['429']} |",
         f"| Total de reintentos por timeout | {reint_tipo['timeout']} |",
         f"| Total de reintentos por 500 | {reint_tipo['500']} |",
@@ -498,6 +572,15 @@ def construir_resumen_markdown(
             f"| Tokens de entrada medios | {_fmt_num(metricas['tokens_entrada_medios'])} |",
             f"| Tokens de salida medios | {_fmt_num(metricas['tokens_salida_medios'])} |",
             f"| Tokens totales medios | {_fmt_num(metricas['tokens_totales_medios'])} |",
+            "",
+            f"## Costos (tipo de cambio USD_CLP = {costos['usd_clp']:g})",
+            "",
+            "| Metrica | USD | CLP |",
+            "| --- | ---: | ---: |",
+            f"| Documentos con costo informado | {costos['documentos_con_costo']}/{metricas['documentos_ok']} | - |",
+            f"| Costo medio por documento | {_fmt_usd(costos['costo_medio_usd'], 6)} | {_fmt_clp(costos['costo_medio_clp'], 2)} |",
+            f"| Costo total de la evaluacion | {_fmt_usd(costos['costo_total_usd'], 6)} | {_fmt_clp(costos['costo_total_clp'], 2)} |",
+            f"| Costo estimado por 1.000 documentos | {_fmt_usd(costos['costo_1000_docs_usd'], 4)} | {_fmt_clp(costos['costo_1000_docs_clp'], 0)} |",
         ]
     )
 
@@ -510,7 +593,7 @@ def construir_resumen_markdown(
                 "",
                 "## Discrepancias de lectura",
                 "",
-                "| Archivo | Modelo | Campos correctos | Detalle |",
+                "| Archivo | Proveedor / Modelo | Campos correctos | Detalle |",
                 "| --- | --- | ---: | --- |",
             ]
         )
@@ -521,7 +604,7 @@ def construir_resumen_markdown(
                 if not doc["campos"][c]["correcto"]
             ]
             lineas.append(
-                f"| `{doc['archivo']}` | `{doc['modelo_respondio']}` | {doc['campos_correctos']}/{len(CAMPOS_CRITICOS)} | {'; '.join(malos)} |"
+                f"| `{doc['archivo']}` | `{doc['proveedor_respondio']}/{doc['modelo_respondio']}` | {doc['campos_correctos']}/{len(CAMPOS_CRITICOS)} | {'; '.join(malos)} |"
             )
 
     fallos_api = [d for d in resultados_docs if d["estado"] == "error"]
@@ -559,6 +642,7 @@ def evaluar_conjunto(
     dir_prueba: Path,
     dir_salida: Path,
     modelo: str,
+    proveedor: str | None = None,
     conjunto: str = "prueba",
     pausa: float = 5.0,
     umbral_confianza: int = 80,
@@ -595,6 +679,10 @@ def evaluar_conjunto(
         documentos = documentos[:limite]
 
     cfg = settings or get_settings()
+    proveedor_efectivo = (proveedor or cfg.proveedor_ia).strip().lower()
+    respaldo = resolver_respaldo(cfg, proveedor_efectivo, modelo)
+    respaldo_desc = f"{respaldo[0]}/{respaldo[1]}" if respaldo else ""
+
     espera_reintento = (
         espera_base_reintento
         if espera_base_reintento is not None
@@ -615,11 +703,11 @@ def evaluar_conjunto(
 
     resultados_docs: list[dict[str, Any]] = []
     total = len(documentos)
-    respaldo_info = cfg.gemini_model_respaldo.strip() or "ninguno"
     print(
         f"[{_hora_actual()}] Iniciando evaluacion de {total} documentos "
-        f"(conjunto={conjunto}, modelo={modelo}, respaldo={respaldo_info}, "
-        f"pausa={pausa}s, timeout={cfg.gemini_timeout_s:g}s, max_intentos={max_intentos})...",
+        f"(conjunto={conjunto}, proveedor={proveedor_efectivo}, modelo={modelo}, "
+        f"respaldo={respaldo_desc or 'ninguno'}, pausa={pausa}s, "
+        f"timeout={cfg.gemini_timeout_s:g}s, max_intentos={max_intentos})...",
         flush=True,
     )
     print(f"[{_hora_actual()}] Guardado incremental activo en: {ruta_csv}", flush=True)
@@ -640,6 +728,7 @@ def evaluar_conjunto(
                 imagen_bytes=imagen_bytes,
                 mime_type=mime_imagen,
                 modelo=modelo,
+                proveedor=proveedor_efectivo,
                 settings=cfg,
                 max_intentos=max_intentos,
                 espera_base_reintento=espera_reintento,
@@ -649,15 +738,16 @@ def evaluar_conjunto(
                 estadisticas_out=stats_doc,
             )
             fila = comparar_documento(doc_clave, resultado_ia, estadisticas=stats_doc)
-            sufijo_respaldo = (
-                f" [respaldo: {fila['modelo_respondio']}]"
-                if fila["uso_respaldo"]
-                else ""
-            )
+            extras: list[str] = []
+            if fila["uso_respaldo"]:
+                extras.append(f"respaldo: {fila['proveedor_respondio']}/{fila['modelo_respondio']}")
+            if fila["costo_usd"] is not None:
+                extras.append(f"USD {fila['costo_usd']:.6f}")
+            sufijo = f" [{', '.join(extras)}]" if extras else ""
             print(
                 f"[{_hora_actual()}] {etiqueta} -> OK "
                 f"{fila['campos_correctos']}/{len(CAMPOS_CRITICOS)} correctos "
-                f"({fila['latencia_ms']} ms){sufijo_respaldo}",
+                f"({fila['latencia_ms']} ms){sufijo}",
                 flush=True,
             )
         except Exception as exc:
@@ -678,16 +768,21 @@ def evaluar_conjunto(
         if idx < total and pausa > 0:
             sleep_fn(pausa)
 
-    metricas = calcular_metricas(resultados_docs, umbral_confianza=umbral_confianza)
+    metricas = calcular_metricas(
+        resultados_docs,
+        umbral_confianza=umbral_confianza,
+        usd_clp=cfg.usd_clp,
+    )
 
     resumen_md = construir_resumen_markdown(
+        proveedor=proveedor_efectivo,
         modelo=modelo,
         conjunto=conjunto,
         fecha_hora=fecha_hora,
         metricas=metricas,
         resultados_docs=resultados_docs,
         ruta_csv=ruta_csv,
-        modelo_respaldo=cfg.gemini_model_respaldo.strip(),
+        respaldo_desc=respaldo_desc,
     )
     ruta_md.write_text(resumen_md, encoding="utf-8")
 
@@ -708,6 +803,13 @@ def main() -> None:
         description="Evalua el extractor de LeeGuia sobre data/prueba/ o data/dificil/."
     )
     parser.add_argument(
+        "--proveedor",
+        type=str,
+        choices=PROVEEDORES_VALIDOS,
+        default=None,
+        help="Proveedor de IA: gemini u openrouter (por defecto usa PROVEEDOR_IA de .env).",
+    )
+    parser.add_argument(
         "--conjunto",
         type=str,
         choices=("prueba", "dificil"),
@@ -724,7 +826,7 @@ def main() -> None:
         "--modelo",
         type=str,
         default=None,
-        help="Nombre del modelo Gemini a evaluar (por defecto usa GEMINI_MODEL de .env).",
+        help="Nombre del modelo a evaluar (por defecto usa GEMINI_MODEL u OPENROUTER_MODEL segun el proveedor).",
     )
     parser.add_argument(
         "--pausa",
@@ -736,7 +838,7 @@ def main() -> None:
         "--max-intentos",
         type=int,
         default=3,
-        help="Maximo de intentos por documento en el modelo principal (por defecto: 3).",
+        help="Maximo de intentos por documento en el proveedor principal (por defecto: 3).",
     )
     parser.add_argument(
         "--timeout",
@@ -771,17 +873,26 @@ def main() -> None:
     if args.timeout is not None:
         settings = settings.model_copy(update={"gemini_timeout_s": args.timeout})
 
-    modelo = (args.modelo or settings.gemini_model).strip()
+    proveedor = (args.proveedor or settings.proveedor_ia).strip().lower()
+    modelo = resolver_modelo_por_proveedor(settings, proveedor, args.modelo)
     if not modelo:
+        variable = "OPENROUTER_MODEL" if proveedor == "openrouter" else "GEMINI_MODEL"
         raise SystemExit(
-            "Error: debes especificar --modelo o definir GEMINI_MODEL en .env."
+            f"Error: debes especificar --modelo o definir {variable} en .env."
         )
 
-    api_key = settings.gemini_api_key.get_secret_value().strip()
-    if not api_key or api_key == "tu_api_key_aqui":
-        raise SystemExit(
-            "Error: debes configurar GEMINI_API_KEY en .env antes de correr la evaluacion."
-        )
+    if proveedor == "openrouter":
+        api_key = settings.openrouter_api_key.get_secret_value().strip()
+        if not api_key:
+            raise SystemExit(
+                "Error: debes configurar OPENROUTER_API_KEY en .env antes de evaluar con openrouter."
+            )
+    else:
+        api_key = settings.gemini_api_key.get_secret_value().strip()
+        if not api_key or api_key == "tu_api_key_aqui":
+            raise SystemExit(
+                "Error: debes configurar GEMINI_API_KEY en .env antes de evaluar con gemini."
+            )
 
     dir_objetivo = args.dir_prueba or (ROOT_DIR / "data" / args.conjunto)
 
@@ -789,6 +900,7 @@ def main() -> None:
         dir_prueba=dir_objetivo,
         dir_salida=args.dir_salida,
         modelo=modelo,
+        proveedor=proveedor,
         conjunto=args.conjunto,
         pausa=args.pausa,
         umbral_confianza=settings.umbral_confianza,
