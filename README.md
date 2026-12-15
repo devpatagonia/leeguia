@@ -31,6 +31,7 @@ leeguia_software/
         0001_esquema_inicial.py
         0002_agregar_costo_usd.py
         0003_agregar_proveedor_ia.py
+        0004_duplicados_y_estados.py
     app/
       main.py
       config.py
@@ -69,6 +70,7 @@ leeguia_software/
     base/               # 20 documentos sinteticos + clave.json
     prueba/             # 30 documentos sinteticos + clave.json
     dificil/            # 10 documentos dificiles + clave.json
+    demo/               # 3 documentos con errores del proveedor + clave.json
     xml/                # 5 DTE XML de ejemplo del SII + clave.json
   eval/
     evaluar.py
@@ -168,7 +170,7 @@ alembic upgrade head
 Set-Location ..
 ```
 
-Esto crea y actualiza las tablas `usuarios`, `documentos` (incluyendo `proveedor_ia`, `modelo_ia`, `version_prompt`, `tokens_entrada`, `tokens_salida`, `latencia_ms` y `costo_usd`), `campos`, `items` y `correcciones`.
+Esto crea y actualiza las tablas `usuarios`, `documentos` (incluyendo `proveedor_ia`, `modelo_ia`, `version_prompt`, `tokens_entrada`, `tokens_salida`, `latencia_ms`, `costo_usd`, `duplicado_de` y estados `descartado` y `requiere_nueva_foto`), `campos`, `items` y `correcciones`.
 
 ### 5. Crear la usuaria demo (Ana Rios)
 
@@ -243,11 +245,12 @@ Set-Location ..
 
 ## Generar el dataset sintetico (imagenes, PDF y XML)
 
-El generador crea de forma reproducible (semilla `20261215`) los cuatro conjuntos con RUT receptor `76854019-5` (Comercial Nandu SpA):
+El generador crea de forma reproducible (semilla `20261215`) los cinco conjuntos con RUT receptor `76854019-5` (Comercial Nandu SpA):
 
 - `data/base/`: 20 documentos (incluye 3 PDF) y `clave.json`.
 - `data/prueba/`: 30 documentos (incluye 5 PDF) y `clave.json`.
 - `data/dificil/`: 10 documentos exigentes pero legibles y `clave.json`.
+- `data/demo/`: 3 documentos de demostracion con errores impresos del proveedor (total distinto de neto + IVA, IVA mal calculado y RUT emisor con digito verificador invalido) y `clave.json`, ideales para probar la pantalla de correccion con valor sugerido.
 - `data/xml/`: 5 XML de DTE del SII coherentes con el dataset y `clave.json`.
 
 ```powershell

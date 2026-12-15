@@ -60,13 +60,32 @@ export interface CorreccionHistorial {
   creado_en: string;
 }
 
+export type EstadoDocumento =
+  | "procesando"
+  | "por_revisar"
+  | "listo"
+  | "validado"
+  | "error"
+  | "descartado"
+  | "requiere_nueva_foto";
+
+export interface DuplicadoInfo {
+  id: number;
+  tipo_documento: string | null;
+  folio: string | null;
+  subido_en: string;
+  estado: string;
+}
+
 export interface DocumentoResumen {
   id: number;
   usuario_nombre: string | null;
   origen: "foto" | "pdf" | "xml";
   fuente: "ia" | "xml";
-  estado: "procesando" | "por_revisar" | "listo" | "validado" | "error";
+  estado: EstadoDocumento;
   mensaje_error: string | null;
+  duplicado_de: number | null;
+  duplicado_info: DuplicadoInfo | null;
   tipo_documento: string | null;
   rut_emisor: string | null;
   razon_social_emisor: string | null;
@@ -100,8 +119,10 @@ export interface DocumentoDetalle {
   usuario_nombre: string | null;
   origen: "foto" | "pdf" | "xml";
   fuente: "ia" | "xml";
-  estado: "procesando" | "por_revisar" | "listo" | "validado" | "error";
+  estado: EstadoDocumento;
   mensaje_error: string | null;
+  duplicado_de: number | null;
+  duplicado_info: DuplicadoInfo | null;
   proveedor_ia: string | null;
   modelo_ia: string | null;
   version_prompt: string | null;

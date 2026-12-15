@@ -89,7 +89,10 @@ export function DocumentoConBbox({
 
           {campos.map((campo) => {
             if (!campo.bbox || campo.bbox.length !== 4) return null;
-            const [ymin, xmin, ymax, xmax] = campo.bbox;
+            const ymin = Math.max(0, Math.min(1000, campo.bbox[0]));
+            const xmin = Math.max(0, Math.min(1000, campo.bbox[1]));
+            const ymax = Math.max(0, Math.min(1000, campo.bbox[2]));
+            const xmax = Math.max(0, Math.min(1000, campo.bbox[3]));
             if (ymax <= ymin || xmax <= xmin) return null;
 
             const tieneError =
@@ -111,12 +114,28 @@ export function DocumentoConBbox({
               campo.nombre === "fecha_emision" ||
               campo.nombre === "total";
 
+            // Ubicar etiqueta fuera del recuadro sin tapar el valor ni montos vecinos
+            let posPill = "bbox-pill-arriba";
+            if (campo.nombre === "rut_emisor") {
+              posPill = ymin < 60 ? "bbox-pill-izquierda" : "bbox-pill-arriba";
+            } else if (campo.nombre === "fecha_emision") {
+              posPill = xmax > 820 ? "bbox-pill-izquierda" : "bbox-pill-derecha";
+            } else if (campo.nombre === "neto" || campo.nombre === "iva") {
+              posPill = xmin > 260 ? "bbox-pill-izquierda" : "bbox-pill-derecha";
+            } else if (campo.nombre === "total") {
+              posPill = ymax > 940 ? "bbox-pill-izquierda" : "bbox-pill-abajo";
+            } else if (tieneError) {
+              posPill = xmin > 520 ? "bbox-pill-izquierda" : "bbox-pill-arriba";
+            }
+
+            const conf = campo.corregido ? 100 : (campo.confianza ?? 0);
+
             return (
               <button
                 key={campo.id}
                 type="button"
                 className={clase}
-                title={`${nombreCampoLegible(campo.nombre)}: confianza ${campo.confianza ?? 0} %`}
+                title={`${nombreCampoLegible(campo.nombre)}: confianza ${conf} %`}
                 onClick={() => onSeleccionarCampo(campo.nombre)}
                 style={{
                   top: `${ymin / 10}%`,
@@ -128,8 +147,10 @@ export function DocumentoConBbox({
                 }}
               >
                 {mostrarPill && (
-                  <span className={`bbox-pill${tieneError ? " bbox-pill-error" : ""}`}>
-                    {campo.confianza ?? 0} %
+                  <span
+                    className={`bbox-pill ${posPill}${tieneError ? " bbox-pill-error" : ""}`}
+                  >
+                    {conf} %
                     {tieneError ? " · revisar" : ""}
                   </span>
                 )}

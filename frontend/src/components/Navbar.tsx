@@ -13,18 +13,12 @@ export function Navbar() {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const { data: pendientes } = useQuery({
-    queryKey: ["documentos", "por_revisar_count"],
-    queryFn: () => listarDocumentosApi({ estado: "por_revisar", por_pagina: 1 }),
+    queryKey: ["documentos", "pendientes_count"],
+    queryFn: () => listarDocumentosApi({ estado: "por_revisar,listo", por_pagina: 1 }),
     refetchInterval: 20000,
   });
 
-  const { data: listos } = useQuery({
-    queryKey: ["documentos", "listo_count"],
-    queryFn: () => listarDocumentosApi({ estado: "listo", por_pagina: 1 }),
-    refetchInterval: 20000,
-  });
-
-  const contadorRevisar = (pendientes?.total ?? 0) + (listos?.total ?? 0);
+  const contadorRevisar = pendientes?.total ?? 0;
 
   useEffect(() => {
     const manejarClick = (ev: MouseEvent) => {

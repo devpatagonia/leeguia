@@ -1,0 +1,121 @@
+{
+  "semilla": 20261215,
+  "conjunto": "demo",
+  "total_documentos": 3,
+  "documentos": [
+    {
+      "archivo": "demo_01_total_erroneo.jpg",
+      "formato": "jpg",
+      "plantilla": "clasica_sii",
+      "degradaciones": [
+        "rotacion",
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "76123456-0",
+      "razon_social_emisor": "Aridos y Maderas Quilleco Ltda.",
+      "folio": "18452",
+      "fecha_emision": "2026-11-24",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Pino dimensionado 2x4x3,2 m",
+          "cantidad": 120.0,
+          "monto": 372000
+        },
+        {
+          "descripcion": "Arena gruesa lavada m3",
+          "cantidad": 6.0,
+          "monto": 168000
+        },
+        {
+          "descripcion": "Plancha OSB estructural 11,1 mm",
+          "cantidad": 40.0,
+          "monto": 708000
+        }
+      ],
+      "neto": 1248000,
+      "iva": 237120,
+      "total": 1465120,
+      "error_intencional": {
+        "regla_esperada": "neto_mas_iva_igual_total",
+        "campo_afectado": "total",
+        "valor_impreso": 1465120,
+        "valor_sugerido_esperado": 1485120
+      }
+    },
+    {
+      "archivo": "demo_02_iva_erroneo.jpg",
+      "formato": "jpg",
+      "plantilla": "moderna_corporativa",
+      "degradaciones": [
+        "rotacion",
+        "jpeg"
+      ],
+      "tipo_documento": "factura",
+      "rut_emisor": "76890123-6",
+      "razon_social_emisor": "Ferreteria Industrial Biobio SpA",
+      "folio": "30914",
+      "fecha_emision": "2026-11-25",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Cemento Portland especial saco 25 kg",
+          "cantidad": 50.0,
+          "monto": 225000
+        },
+        {
+          "descripcion": "Fierro estriado A630 10 mm x 6 m",
+          "cantidad": 45.0,
+          "monto": 275000
+        }
+      ],
+      "neto": 500000,
+      "iva": 85000,
+      "total": 585000,
+      "error_intencional": {
+        "regla_esperada": "iva_19_porciento",
+        "campo_afectado": "iva",
+        "valor_impreso": 85000,
+        "valor_sugerido_esperado": 95000
+      }
+    },
+    {
+      "archivo": "demo_03_rut_invalido.jpg",
+      "formato": "jpg",
+      "plantilla": "compacta_bodega",
+      "degradaciones": [
+        "sombra",
+        "jpeg"
+      ],
+      "tipo_documento": "guia_despacho",
+      "rut_emisor": "77234560-9",
+      "razon_social_emisor": "Distribuidora Constructora Laja S.A.",
+      "folio": "41208",
+      "fecha_emision": "2026-11-26",
+      "rut_receptor": "76854019-5",
+      "items": [
+        {
+          "descripcion": "Pintura latex blanco tineta 5 galones",
+          "cantidad": 8.0,
+          "monto": 320000
+        },
+        {
+          "descripcion": "Clavos corrientes 3 pulgadas bolsa 5 kg",
+          "cantidad": 10.0,
+          "monto": 100000
+        }
+      ],
+      "neto": 420000,
+      "iva": 79800,
+      "total": 499800,
+      "error_intencional": {
+        "regla_esperada": "rut_modulo_11",
+        "campo_afectado": "rut_emisor",
+        "valor_impreso": "77234560-9",
+        "valor_sugerido_esperado": "77234560-7"
+      }
+    }
+  ]
+}

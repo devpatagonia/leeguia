@@ -17,6 +17,7 @@ import {
 import {
   esMensajeServicioOcupado,
   esMismoDiaLocal,
+  mensajeDuplicado,
   tituloDocumentoCorto,
 } from "../utils/formato";
 
@@ -141,6 +142,22 @@ export function SubirPage() {
         </span>
       );
     }
+    if (doc.estado === "descartado") {
+      return (
+        <span className="cola-estado" style={{ color: "var(--texto-apagado)" }}>
+          <span className="estado-dot" style={{ backgroundColor: "var(--texto-apagado)" }} />
+          <span>Descartada</span>
+        </span>
+      );
+    }
+    if (doc.estado === "requiere_nueva_foto") {
+      return (
+        <span className="cola-estado" style={{ color: "var(--coral)" }}>
+          <span className="estado-rombo" style={{ backgroundColor: "var(--coral)" }} />
+          <span>Requiere nueva foto</span>
+        </span>
+      );
+    }
     if (doc.estado === "error") {
       return (
         <span className="cola-estado" style={{ color: "var(--coral)" }}>
@@ -209,7 +226,12 @@ export function SubirPage() {
                   ultimoDocumento.id
                 )}
               </strong>{" "}
-              ({ultimoDocumento.estado === "listo" ? "listo para confirmar" : "requiere revisión"}).
+              ({ultimoDocumento.duplicado_info
+                ? mensajeDuplicado(ultimoDocumento.duplicado_info)
+                : ultimoDocumento.estado === "listo"
+                  ? "listo para confirmar"
+                  : "requiere revisión"}
+              ).
             </span>
             <button
               type="button"
@@ -376,6 +398,11 @@ export function SubirPage() {
                   {doc.razon_social_emisor ||
                     (doc.estado === "error" ? "Fallo al leer el documento" : "Sin emisor")}
                 </div>
+                {doc.duplicado_info && doc.estado !== "descartado" && (
+                  <div className="cola-sub" style={{ color: "var(--ambar)", marginTop: 2 }}>
+                    {mensajeDuplicado(doc.duplicado_info)}
+                  </div>
+                )}
               </div>
               {renderEstadoCola(doc)}
             </div>

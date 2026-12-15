@@ -376,7 +376,8 @@ def _render_plantilla_clasica_sii(doc: dict, rng: random.Random) -> Image.Image:
     draw.rectangle([rx0 + 6, ry0 + 6, rx1 - 6, ry1 - 6], outline=rojo, width=1)
 
     cx = (rx0 + rx1) // 2
-    draw.text((cx, ry0 + 36), f"R.U.T.: {prov.rut_con_puntos}", fill=rojo, font=f_sii_bold, anchor="mm")
+    rut_emisor_imp = doc.get("rut_emisor_impreso", prov.rut_con_puntos)
+    draw.text((cx, ry0 + 36), f"R.U.T.: {rut_emisor_imp}", fill=rojo, font=f_sii_bold, anchor="mm")
     if doc["tipo_documento"] == "guia_despacho":
         draw.text((cx, ry0 + 82), "GUIA DE DESPACHO", fill=rojo, font=f_sii_bold, anchor="mm")
         draw.text((cx, ry0 + 112), "ELECTRONICA", fill=rojo, font=f_sii_bold, anchor="mm")
@@ -492,7 +493,8 @@ def _render_plantilla_moderna_corporativa(doc: dict, rng: random.Random) -> Imag
     rx0, ry0, rx1, ry1 = 765, 58, 1170, 238
     draw.rectangle([rx0, ry0, rx1, ry1], fill=(255, 255, 255), outline=rojo, width=4)
     cx = (rx0 + rx1) // 2
-    draw.text((cx, ry0 + 34), f"R.U.T. {prov.rut_con_puntos}", fill=rojo, font=f_sii, anchor="mm")
+    rut_emisor_imp = doc.get("rut_emisor_impreso", prov.rut_con_puntos)
+    draw.text((cx, ry0 + 34), f"R.U.T. {rut_emisor_imp}", fill=rojo, font=f_sii, anchor="mm")
     if doc["tipo_documento"] == "guia_despacho":
         draw.text((cx, ry0 + 78), "GUIA DE DESPACHO", fill=rojo, font=f_sii, anchor="mm")
         draw.text((cx, ry0 + 106), "ELECTRONICA", fill=rojo, font=f_sii, anchor="mm")
@@ -599,7 +601,8 @@ def _render_plantilla_compacta_bodega(doc: dict, rng: random.Random) -> Image.Im
     rx0, ry0, rx1, ry1 = 760, 75, 1155, 245
     draw.rectangle([rx0, ry0, rx1, ry1], outline=tinta, width=4)
     cx = (rx0 + rx1) // 2
-    draw.text((cx, ry0 + 34), f"RUT: {prov.rut_con_puntos}", fill=tinta, font=f_mono_b, anchor="mm")
+    rut_emisor_imp = doc.get("rut_emisor_impreso", prov.rut_con_puntos)
+    draw.text((cx, ry0 + 34), f"RUT: {rut_emisor_imp}", fill=tinta, font=f_mono_b, anchor="mm")
     if doc["tipo_documento"] == "guia_despacho":
         draw.text((cx, ry0 + 78), "GUIA DE DESPACHO", fill=tinta, font=f_mono_b, anchor="mm")
         draw.text((cx, ry0 + 106), "ELECTRONICA", fill=tinta, font=f_mono_b, anchor="mm")
@@ -1147,6 +1150,114 @@ def _construir_xml_dte(doc: dict) -> str:
     )
 
 
+def _generar_documentos_demo(dir_demo: Path, rng: random.Random) -> list[dict]:
+    """Genera 3 documentos de demostracion con errores impresos del proveedor para activar P3b."""
+    dir_demo.mkdir(parents=True, exist_ok=True)
+    for viejo in dir_demo.glob("demo_*.jpg"):
+        viejo.unlink()
+
+    casos_demo: list[dict] = [
+        {
+            "archivo": "demo_01_total_erroneo.jpg",
+            "formato": "jpg",
+            "proveedor": PROVEEDORES[0],  # Aridos y Maderas Quilleco Ltda. (clasica_sii)
+            "plantilla": PROVEEDORES[0].plantilla,
+            "degradaciones": ["rotacion", "sombra", "jpeg"],
+            "tipo_documento": "guia_despacho",
+            "rut_emisor": PROVEEDORES[0].rut_normalizado,
+            "rut_emisor_impreso": PROVEEDORES[0].rut_con_puntos,
+            "razon_social_emisor": PROVEEDORES[0].razon_social,
+            "folio": "18452",
+            "fecha_emision": "2026-11-24",
+            "rut_receptor": RECEPTOR_INFO["rut_normalizado"],
+            "items": [
+                {"descripcion": "Pino dimensionado 2x4x3,2 m", "cantidad": 120.0, "monto": 372000},
+                {"descripcion": "Arena gruesa lavada m3", "cantidad": 6.0, "monto": 168000},
+                {"descripcion": "Plancha OSB estructural 11,1 mm", "cantidad": 40.0, "monto": 708000},
+            ],
+            "neto": 1248000,
+            "iva": 237120,
+            "total": 1465120,  # Error del proveedor: deberia ser 1485120
+            "error_intencional": {
+                "regla_esperada": "neto_mas_iva_igual_total",
+                "campo_afectado": "total",
+                "valor_impreso": 1465120,
+                "valor_sugerido_esperado": 1485120,
+            },
+        },
+        {
+            "archivo": "demo_02_iva_erroneo.jpg",
+            "formato": "jpg",
+            "proveedor": PROVEEDORES[1],  # Ferreteria Industrial Biobio SpA (moderna_corporativa)
+            "plantilla": PROVEEDORES[1].plantilla,
+            "degradaciones": ["rotacion", "jpeg"],
+            "tipo_documento": "factura",
+            "rut_emisor": PROVEEDORES[1].rut_normalizado,
+            "rut_emisor_impreso": PROVEEDORES[1].rut_con_puntos,
+            "razon_social_emisor": PROVEEDORES[1].razon_social,
+            "folio": "30914",
+            "fecha_emision": "2026-11-25",
+            "rut_receptor": RECEPTOR_INFO["rut_normalizado"],
+            "items": [
+                {"descripcion": "Cemento Portland especial saco 25 kg", "cantidad": 50.0, "monto": 225000},
+                {"descripcion": "Fierro estriado A630 10 mm x 6 m", "cantidad": 45.0, "monto": 275000},
+            ],
+            "neto": 500000,
+            "iva": 85000,  # Error del proveedor: 19 % de 500000 es 95000
+            "total": 585000,
+            "error_intencional": {
+                "regla_esperada": "iva_19_porciento",
+                "campo_afectado": "iva",
+                "valor_impreso": 85000,
+                "valor_sugerido_esperado": 95000,
+            },
+        },
+        {
+            "archivo": "demo_03_rut_invalido.jpg",
+            "formato": "jpg",
+            "proveedor": PROVEEDORES[2],  # Distribuidora Constructora Laja S.A. (compacta_bodega)
+            "plantilla": PROVEEDORES[2].plantilla,
+            "degradaciones": ["sombra", "jpeg"],
+            "tipo_documento": "guia_despacho",
+            "rut_emisor": "77234560-9",  # Error del proveedor: DV correcto es 7 (77234560-7)
+            "rut_emisor_impreso": "77.234.560-9",
+            "razon_social_emisor": PROVEEDORES[2].razon_social,
+            "folio": "41208",
+            "fecha_emision": "2026-11-26",
+            "rut_receptor": RECEPTOR_INFO["rut_normalizado"],
+            "items": [
+                {"descripcion": "Pintura latex blanco tineta 5 galones", "cantidad": 8.0, "monto": 320000},
+                {"descripcion": "Clavos corrientes 3 pulgadas bolsa 5 kg", "cantidad": 10.0, "monto": 100000},
+            ],
+            "neto": 420000,
+            "iva": 79800,
+            "total": 499800,
+            "error_intencional": {
+                "regla_esperada": "rut_modulo_11",
+                "campo_afectado": "rut_emisor",
+                "valor_impreso": "77234560-9",
+                "valor_sugerido_esperado": "77234560-7",
+            },
+        },
+    ]
+
+    registros: list[dict] = []
+    for doc in casos_demo:
+        img_limpia = _renderizar_documento(doc, rng)
+        img_final, calidad = _aplicar_degradaciones(
+            img_limpia,
+            doc["degradaciones"],
+            rng,
+            plantilla=doc["plantilla"],
+        )
+        img_final.save(dir_demo / doc["archivo"], format="JPEG", quality=calidad)
+        reg = _registro_clave(doc)
+        reg["error_intencional"] = doc["error_intencional"]
+        registros.append(reg)
+
+    return registros
+
+
 def generar_dataset(
     dir_salida: Path,
     semilla: int = SEMILLA_DEFECTO,
@@ -1244,16 +1355,20 @@ def generar_dataset(
         img_final.save(ruta_archivo, format="JPEG", quality=calidad_jpeg)
         claves_dificil.append(_registro_clave(doc))
 
+    claves_demo = _generar_documentos_demo(dir_salida / "demo", rng)
+
     _guardar_clave(dir_base, "base", semilla, claves_base)
     _guardar_clave(dir_prueba, "prueba", semilla, claves_prueba)
     _guardar_clave(dir_dificil, "dificil", semilla, claves_dificil)
     _guardar_clave(dir_xml, "xml", semilla, claves_xml)
+    _guardar_clave(dir_salida / "demo", "demo", semilla, claves_demo)
 
     return {
         "base": len(claves_base),
         "prueba": len(claves_prueba),
         "dificil": len(claves_dificil),
         "xml": len(claves_xml),
+        "demo": len(claves_demo),
         "total": len(claves_base) + len(claves_prueba) + len(claves_dificil),
         "pdfs": pdfs_generados,
     }
@@ -1281,7 +1396,8 @@ def main() -> None:
     print(
         f"Dataset sintetico generado en {args.salida} (semilla={args.semilla}): "
         f"{resumen['base']} en base/, {resumen['prueba']} en prueba/, "
-        f"{resumen['dificil']} en dificil/, {resumen['xml']} XML en xml/ "
+        f"{resumen['dificil']} en dificil/, {resumen['xml']} XML en xml/, "
+        f"{resumen['demo']} en demo/ "
         f"(total imagenes/PDF={resumen['total']}, PDFs={resumen['pdfs']}, "
         f"RUT receptor={RECEPTOR_INFO['rut_normalizado']})."
     )

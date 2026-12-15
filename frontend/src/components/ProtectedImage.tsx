@@ -5,6 +5,7 @@ interface ProtectedImageProps {
   documentoId: number;
   alt: string;
   className?: string;
+  compacto?: boolean;
   onLoadSize?: (width: number, height: number) => void;
   onLoadedUrl?: (url: string) => void;
 }
@@ -56,6 +57,7 @@ export function ProtectedImage({
   documentoId,
   alt,
   className,
+  compacto = false,
   onLoadSize,
   onLoadedUrl,
 }: ProtectedImageProps) {
@@ -68,6 +70,9 @@ export function ProtectedImage({
   }, [url, onLoadedUrl]);
 
   if (cargando) {
+    if (compacto) {
+      return <span className="miniatura-placeholder" aria-hidden="true" />;
+    }
     return (
       <div
         style={{
@@ -85,6 +90,9 @@ export function ProtectedImage({
   }
 
   if (error || !url) {
+    if (compacto) {
+      return <span className="miniatura-placeholder" aria-hidden="true" />;
+    }
     return (
       <div
         style={{

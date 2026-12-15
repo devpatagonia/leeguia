@@ -116,6 +116,26 @@ export function tituloDocumentoCorto(
   return `Documento #${id}`;
 }
 
+export function formatFechaDesdeIso(isoString: string | null | undefined): string {
+  if (!isoString) return "-";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoString);
+  if (match) return `${match[3]}-${match[2]}-${match[1]}`;
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString("es-CL");
+}
+
+export function mensajeDuplicado(info: {
+  id: number;
+  tipo_documento: string | null;
+  folio: string | null;
+  subido_en: string;
+}): string {
+  const titulo = tituloDocumentoCorto(info.tipo_documento, info.folio, info.id);
+  const fecha = formatFechaDesdeIso(info.subido_en);
+  return `Posible duplicado de ${titulo} subida el ${fecha}`;
+}
+
 export function inicialesUsuario(nombre: string | null | undefined): string {
   if (!nombre) return "US";
   const partes = nombre.trim().split(/\s+/).filter(Boolean);

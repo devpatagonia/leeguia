@@ -14,6 +14,7 @@ import {
   formatDecimalCL,
   formatHora,
   formatearValorCampo,
+  mensajeDuplicado,
   nombreCampoLegible,
   tituloDocumentoCorto,
 } from "../utils/formato";
@@ -143,6 +144,22 @@ export function HistorialPage() {
         </span>
       );
     }
+    if (doc.estado === "descartado") {
+      return (
+        <span className="cola-estado" style={{ color: "var(--texto-apagado)" }}>
+          <span className="estado-dot" style={{ backgroundColor: "var(--texto-apagado)" }} />
+          <span>Descartada</span>
+        </span>
+      );
+    }
+    if (doc.estado === "requiere_nueva_foto") {
+      return (
+        <span className="cola-estado" style={{ color: "var(--coral)" }}>
+          <span className="estado-rombo" style={{ backgroundColor: "var(--coral)" }} />
+          <span>Requiere nueva foto</span>
+        </span>
+      );
+    }
     if (doc.estado === "error") {
       return (
         <span className="cola-estado" style={{ color: "var(--coral)" }}>
@@ -232,6 +249,8 @@ export function HistorialPage() {
             <option value="validado">Confirmados</option>
             <option value="por_revisar">Por revisar</option>
             <option value="listo">Listos</option>
+            <option value="requiere_nueva_foto">Requiere nueva foto</option>
+            <option value="descartado">Descartados</option>
             <option value="error">Con error</option>
           </select>
 
@@ -403,6 +422,26 @@ export function HistorialPage() {
                   "Sin emisor"}
               </div>
             </div>
+
+            {detalle.duplicado_info && detalle.estado !== "descartado" && (
+              <div className="alerta alerta-ambar" style={{ fontSize: 12.5 }}>
+                <span>{mensajeDuplicado(detalle.duplicado_info)}</span>
+              </div>
+            )}
+
+            {detalle.estado === "requiere_nueva_foto" && (
+              <div className="alerta alerta-coral" style={{ fontSize: 12.5 }}>
+                <span>
+                  {detalle.mensaje_error || "Se solicitó otra foto a bodega."}
+                </span>
+              </div>
+            )}
+
+            {detalle.estado === "descartado" && (
+              <div className="alerta alerta-ambar" style={{ fontSize: 12.5 }}>
+                <span>Documento descartado.</span>
+              </div>
+            )}
 
             <div style={{ borderTop: "1px solid var(--border-sutil)", paddingTop: 12 }}>
               <div className="inspector-kv">

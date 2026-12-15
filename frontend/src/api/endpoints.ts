@@ -80,9 +80,37 @@ export function corregirCampoApi(
   });
 }
 
-export function validarDocumentoApi(documentoId: number): Promise<DocumentoDetalle> {
+export function validarDocumentoApi(
+  documentoId: number,
+  confirmarDuplicado = false
+): Promise<DocumentoDetalle> {
   return apiFetch<DocumentoDetalle>(`/documentos/${documentoId}/validar`, {
     method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmar_duplicado: confirmarDuplicado }),
+  });
+}
+
+export function descartarDocumentoApi(documentoId: number): Promise<DocumentoDetalle> {
+  return apiFetch<DocumentoDetalle>(`/documentos/${documentoId}/descartar`, {
+    method: "PUT",
+  });
+}
+
+export function mantenerDocumentoApi(documentoId: number): Promise<DocumentoDetalle> {
+  return apiFetch<DocumentoDetalle>(`/documentos/${documentoId}/mantener`, {
+    method: "PUT",
+  });
+}
+
+export function pedirNuevaFotoApi(
+  documentoId: number,
+  motivo?: string
+): Promise<DocumentoDetalle> {
+  return apiFetch<DocumentoDetalle>(`/documentos/${documentoId}/pedir-nueva-foto`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(motivo ? { motivo } : {}),
   });
 }
 

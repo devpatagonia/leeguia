@@ -386,3 +386,177 @@ class TestFlujoCompletoDocumentosYMetricas:
         assert met["costos"]["documentos_con_costo"] == 2  # doc1 (0.0003) + xml (0.0)
         assert met["costos"]["costo_total_usd"] == 0.0003
         assert met["costos"]["costo_total_clp"] == 0.28 or met["costos"]["costo_total_clp"] == 0.29
+
+
+class TestDuplicadosNuevaFotoYDemo:
+    def test_detecta_duplicado_ia_y_xml_impide_doble_validacion_y_permite_descartar_o_mantener(
+        self,
+        db_session: Session,
+        monkeypatch,
+    ) -> None:
+        client = TestClient(app)
+        headers, _ = _autenticar_ana(client, db_session)
+
+        monkeypatch.setattr(
+            router_documentos,
+            "ejecutar_extraccion_ia",
+            lambda **kwargs: _resultado_ia_simulado(folio="9001", total=1485120),
+        )
+
+        # Original IA
+        r1 = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("guia_orig.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        assert r1.status_code == 201
+        orig = r1.json()
+        assert orig["duplicado_de"] is None
+        assert orig["estado"] == "listo"
+
+        # Validar el original
+        rv1 = client.put(f"/documentos/{orig['id']}/validar", headers=headers)
+        assert rv1.status_code == 200
+        assert rv1.json()["estado"] == "validado"
+
+        # Intentar validar por segunda vez sin confirmacion explicita -> 409
+        rv1_dup = client.put(f"/documentos/{orig['id']}/validar", headers=headers)
+        assert rv1_dup.status_code == 409
+
+        # Subir duplicado IA con mismo rut_emisor, tipo_documento y folio
+        r2 = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("guia_dup.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        assert r2.status_code == 201
+        dup1 = r2.json()
+        assert dup1["duplicado_de"] == orig["id"]
+        assert dup1["duplicado_info"]["id"] == orig["id"]
+        assert dup1["duplicado_info"]["folio"] == "9001"
+        assert dup1["estado"] == "por_revisar"
+
+        # No permite validar el duplicado sin confirmacion explicita -> 409
+        assert client.put(f"/documentos/{dup1['id']}/validar", headers=headers).status_code == 409
+
+        # Descartar el duplicado -> estado descartado
+        r_desc = client.put(f"/documentos/{dup1['id']}/descartar", headers=headers)
+        assert r_desc.status_code == 200
+        assert r_desc.json()["estado"] == "descartado"
+
+        # Subir otro duplicado y elegir mantener -> limpia duplicado_de y permite validar
+        r3 = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("guia_dup2.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        dup2 = r3.json()
+        assert dup2["duplicado_de"] == orig["id"]
+
+        r_mant = client.put(f"/documentos/{dup2['id']}/mantener", headers=headers)
+        assert r_mant.status_code == 200
+        assert r_mant.json()["duplicado_de"] is None
+        assert r_mant.json()["estado"] == "listo"
+
+        # Tambien detecta duplicado al importar XML dos veces
+        xml_bytes = (DATA_XML_DIR / "dte_001.xml").read_bytes()
+        rx1 = client.post(
+            "/documentos/xml",
+            headers=headers,
+            files={"archivo": ("dte_001.xml", xml_bytes, "application/xml")},
+        )
+        assert rx1.status_code == 201
+        assert rx1.json()["duplicado_de"] is None
+
+        rx2 = client.post(
+            "/documentos/xml",
+            headers=headers,
+            files={"archivo": ("dte_001.xml", xml_bytes, "application/xml")},
+        )
+        assert rx2.status_code == 201
+        assert rx2.json()["duplicado_de"] == rx1.json()["id"]
+        assert rx2.json()["estado"] == "por_revisar"
+
+        # Confirmar duplicado explicitamente con confirmar_duplicado=true si funciona
+        rx2_val = client.put(
+            f"/documentos/{rx2.json()['id']}/validar",
+            headers=headers,
+            json={"confirmar_duplicado": True},
+        )
+        assert rx2_val.status_code == 200
+        assert rx2_val.json()["estado"] == "validado"
+
+    def test_pedir_nueva_foto_y_filtro_cola_pendientes(
+        self,
+        db_session: Session,
+        monkeypatch,
+    ) -> None:
+        client = TestClient(app)
+        headers, _ = _autenticar_ana(client, db_session)
+
+        monkeypatch.setattr(
+            router_documentos,
+            "ejecutar_extraccion_ia",
+            lambda **kwargs: _resultado_ia_simulado(folio="7701", total=1465120, conf_total=60),
+        )
+        r_doc = client.post(
+            "/documentos",
+            headers=headers,
+            files={"archivo": ("borrosa.jpg", _imagen_jpeg_bytes(), "image/jpeg")},
+        )
+        doc_id = r_doc.json()["id"]
+        assert r_doc.json()["estado"] == "por_revisar"
+
+        # Solicitar nueva foto a bodega
+        r_nf = client.put(
+            f"/documentos/{doc_id}/pedir-nueva-foto",
+            headers=headers,
+            json={"motivo": "Total borroso en la esquina inferior"},
+        )
+        assert r_nf.status_code == 200
+        assert r_nf.json()["estado"] == "requiere_nueva_foto"
+        assert "borroso" in r_nf.json()["mensaje_error"]
+
+        # La cola de pendientes (por_revisar,listo) no incluye requiere_nueva_foto ni validado
+        r_pend = client.get("/documentos?estado=por_revisar,listo", headers=headers)
+        assert r_pend.status_code == 200
+        assert r_pend.json()["total"] == 0
+
+        # Pero si aparece en historial filtrando por requiere_nueva_foto
+        r_hist = client.get("/documentos?estado=requiere_nueva_foto", headers=headers)
+        assert r_hist.status_code == 200
+        assert r_hist.json()["total"] == 1
+
+    def test_documentos_demo_activan_las_reglas_y_valores_sugeridos_esperados(self) -> None:
+        import json
+        from app.reglas import evaluar_documento
+
+        dir_demo = Path(__file__).resolve().parents[2] / "data" / "demo"
+        clave = json.loads((dir_demo / "clave.json").read_text(encoding="utf-8"))
+        assert len(clave["documentos"]) == 3
+
+        for doc in clave["documentos"]:
+            assert (dir_demo / doc["archivo"]).exists()
+            extraccion = ExtraccionDocumento(
+                tipo_documento=CampoTipoDocumento(
+                    valor=TipoDocumento(doc["tipo_documento"]), confianza=98
+                ),
+                rut_emisor=CampoTexto(valor=doc["rut_emisor"], confianza=96),
+                razon_social_emisor=CampoTexto(valor=doc["razon_social_emisor"], confianza=96),
+                folio=CampoTexto(valor=doc["folio"], confianza=98),
+                fecha_emision=CampoTexto(valor=doc["fecha_emision"], confianza=97),
+                rut_receptor=CampoTexto(valor=doc["rut_receptor"], confianza=95),
+                items=[ItemExtraido(**it) for it in doc["items"]],
+                neto=CampoEntero(valor=doc["neto"], confianza=96),
+                iva=CampoEntero(valor=doc["iva"], confianza=96),
+                total=CampoEntero(valor=doc["total"], confianza=95),
+            )
+            resumen = evaluar_documento(extraccion)
+            esperado = doc["error_intencional"]
+            assert resumen.valida is False
+            assert resumen.estado_sugerido == "por_revisar"
+            assert len(resumen.errores) == 1
+            assert resumen.errores[0].regla == esperado["regla_esperada"]
+            assert resumen.errores[0].campo == esperado["campo_afectado"]
+            assert resumen.errores[0].valor_sugerido == esperado["valor_sugerido_esperado"]
+

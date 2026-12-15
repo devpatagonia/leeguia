@@ -31,6 +31,8 @@ class EstadoDocumento(str, Enum):
     LISTO = "listo"
     VALIDADO = "validado"
     ERROR = "error"
+    DESCARTADO = "descartado"
+    REQUIERE_NUEVA_FOTO = "requiere_nueva_foto"
 
 
 class Usuario(Base):
@@ -61,7 +63,7 @@ class Documento(Base):
             name="ck_documentos_origen",
         ),
         CheckConstraint(
-            "estado IN ('procesando', 'por_revisar', 'listo', 'validado', 'error')",
+            "estado IN ('procesando', 'por_revisar', 'listo', 'validado', 'error', 'descartado', 'requiere_nueva_foto')",
             name="ck_documentos_estado",
         ),
     )
@@ -76,11 +78,17 @@ class Documento(Base):
     origen: Mapped[str] = mapped_column(String(20), nullable=False)
     ruta_archivo: Mapped[str] = mapped_column(String(500), nullable=False)
     estado: Mapped[str] = mapped_column(
-        String(20),
+        String(30),
         nullable=False,
         default=EstadoDocumento.PROCESANDO.value,
     )
     mensaje_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    duplicado_de: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("documentos.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     # Trazabilidad del ciclo de vida de IA
     proveedor_ia: Mapped[str | None] = mapped_column(String(40), nullable=True)
@@ -102,6 +110,11 @@ class Documento(Base):
     )
 
     usuario: Mapped["Usuario"] = relationship(back_populates="documentos")
+    documento_original: Mapped["Documento | None"] = relationship(
+        "Documento",
+        remote_side="Documento.id",
+        foreign_keys=[duplicado_de],
+    )
     campos: Mapped[list["Campo"]] = relationship(
         back_populates="documento",
         cascade="all, delete-orphan",

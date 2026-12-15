@@ -4,8 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
 import {
   corregirCampoApi,
+  descartarDocumentoApi,
   listarDocumentosApi,
+  mantenerDocumentoApi,
   obtenerDocumentoApi,
+  pedirNuevaFotoApi,
   subirDocumentoApi,
   validarDocumentoApi,
 } from "../api/endpoints";
@@ -16,12 +19,14 @@ import {
   IconoCheckVerde,
   IconoErrorCoral,
 } from "../components/Icons";
+import { ProtectedImage } from "../components/ProtectedImage";
 import { RecorteCampo } from "../components/RecorteCampo";
 import {
   esMensajeServicioOcupado,
   formatCLP,
   formatDecimalCL,
   formatearValorCampo,
+  mensajeDuplicado,
   nombreCampoLegible,
   tituloDocumentoCorto,
 } from "../utils/formato";
@@ -49,7 +54,7 @@ export function ResultadoPage() {
 
   const { data: colaData, isLoading: cargandoCola } = useQuery({
     queryKey: ["documentos", "cola_revision"],
-    queryFn: () => listarDocumentosApi({ por_pagina: 50 }),
+    queryFn: () => listarDocumentosApi({ estado: "por_revisar,listo", por_pagina: 50 }),
   });
 
   const cola = colaData?.items ?? [];
@@ -61,7 +66,7 @@ export function ResultadoPage() {
     if (primeroRevisar) return primeroRevisar.id;
     const primeroListo = cola.find((d) => d.estado === "listo");
     if (primeroListo) return primeroListo.id;
-    return cola[0]?.id ?? null;
+    return null;
   }, [docIdParam, cola]);
 
   useEffect(() => {
@@ -105,7 +110,7 @@ export function ResultadoPage() {
   });
 
   const mutValidar = useMutation({
-    mutationFn: () => validarDocumentoApi(docIdSeleccionado as number),
+    mutationFn: () => validarDocumentoApi(docIdSeleccionado as number, false),
     onSuccess: (actualizado) => {
       queryClient.setQueryData(["documento", actualizado.id], actualizado);
       queryClient.invalidateQueries({ queryKey: ["documentos"] });
@@ -115,6 +120,53 @@ export function ResultadoPage() {
     },
     onError: (err) => {
       setErrorAccion(err instanceof Error ? err.message : "No se pudo confirmar el documento.");
+    },
+  });
+
+  const mutDescartar = useMutation({
+    mutationFn: () => descartarDocumentoApi(docIdSeleccionado as number),
+    onSuccess: (actualizado) => {
+      queryClient.setQueryData(["documento", actualizado.id], actualizado);
+      queryClient.invalidateQueries({ queryKey: ["documentos"] });
+      queryClient.invalidateQueries({ queryKey: ["metricas"] });
+      setCampoEnCorreccion(null);
+      setErrorAccion(null);
+      setExitoAccion("Documento descartado y retirado de la cola.");
+    },
+    onError: (err) => {
+      setErrorAccion(err instanceof Error ? err.message : "No se pudo descartar el documento.");
+    },
+  });
+
+  const mutMantener = useMutation({
+    mutationFn: () => mantenerDocumentoApi(docIdSeleccionado as number),
+    onSuccess: (actualizado) => {
+      queryClient.setQueryData(["documento", actualizado.id], actualizado);
+      queryClient.invalidateQueries({ queryKey: ["documentos"] });
+      queryClient.invalidateQueries({ queryKey: ["metricas"] });
+      setErrorAccion(null);
+      setExitoAccion("Aviso de duplicado resuelto. El documento se mantiene en revisión.");
+    },
+    onError: (err) => {
+      setErrorAccion(err instanceof Error ? err.message : "No se pudo actualizar el documento.");
+    },
+  });
+
+  const mutPedirNuevaFoto = useMutation({
+    mutationFn: (motivo?: string) =>
+      pedirNuevaFotoApi(docIdSeleccionado as number, motivo),
+    onSuccess: (actualizado) => {
+      queryClient.setQueryData(["documento", actualizado.id], actualizado);
+      queryClient.invalidateQueries({ queryKey: ["documentos"] });
+      queryClient.invalidateQueries({ queryKey: ["metricas"] });
+      setCampoEnCorreccion(null);
+      setErrorAccion(null);
+      setExitoAccion("Marcado como requiere nueva foto. Visible en la cola y el historial.");
+    },
+    onError: (err) => {
+      setErrorAccion(
+        err instanceof Error ? err.message : "No se pudo marcar el documento."
+      );
     },
   });
 
@@ -150,14 +202,23 @@ export function ResultadoPage() {
   if (!docIdSeleccionado) {
     return (
       <div className="mesa-visor" style={{ minHeight: "calc(100vh - 60px)" }}>
-        <div style={{ textAlign: "center", maxWidth: 420 }}>
-          <h2 style={{ margin: "0 0 8px" }}>No hay documentos en la cola</h2>
+        <div style={{ textAlign: "center", maxWidth: 440 }}>
+          <h2 style={{ margin: "0 0 8px" }}>No hay documentos pendientes por revisar</h2>
           <p style={{ color: "var(--texto-secundario)", margin: "0 0 20px" }}>
-            Sube una foto, un PDF o importa un XML para empezar a validar documentos.
+            Todos los documentos subidos ya fueron revisados o confirmados. Puedes subir uno nuevo o revisar el historial.
           </p>
-          <button type="button" className="btn btn-primario" onClick={() => navigate("/")}>
-            Subir documento
-          </button>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-primario" onClick={() => navigate("/")}>
+              Subir documento
+            </button>
+            <button
+              type="button"
+              className="btn btn-contorno"
+              onClick={() => navigate("/historial")}
+            >
+              Ver historial
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -193,6 +254,9 @@ export function ResultadoPage() {
       exitoAccion={exitoAccion}
       guardandoCampo={mutCorregir.isPending}
       validando={mutValidar.isPending}
+      descartando={mutDescartar.isPending}
+      manteniendo={mutMantener.isPending}
+      pidiendoNuevaFoto={mutPedirNuevaFoto.isPending}
       subiendoOtraFoto={mutOtraFoto.isPending}
       inputOtraFotoRef={inputOtraFotoRef}
       onAbrirCorreccion={(nombre, valorSugeridoOActual) => {
@@ -205,6 +269,9 @@ export function ResultadoPage() {
       onCambiarValorInput={setValorInput}
       onGuardarCorreccion={(campo, valor) => mutCorregir.mutate({ campo, valor })}
       onValidar={() => mutValidar.mutate()}
+      onDescartar={() => mutDescartar.mutate()}
+      onMantener={() => mutMantener.mutate()}
+      onPedirNuevaFoto={(motivo) => mutPedirNuevaFoto.mutate(motivo)}
       onSubirOtraFoto={(file) => mutOtraFoto.mutate(file)}
       onNavegarDoc={(id) => navigate(`/documentos/${id}`)}
       onIrSubir={() => navigate("/")}
@@ -217,6 +284,7 @@ interface VistaResultadoContenidoProps {
   cola: Array<{
     id: number;
     estado: string;
+    origen: "foto" | "pdf" | "xml";
     tipo_documento: string | null;
     folio: string | null;
   }>;
@@ -226,6 +294,9 @@ interface VistaResultadoContenidoProps {
   exitoAccion: string | null;
   guardandoCampo: boolean;
   validando: boolean;
+  descartando: boolean;
+  manteniendo: boolean;
+  pidiendoNuevaFoto: boolean;
   subiendoOtraFoto: boolean;
   inputOtraFotoRef: React.RefObject<HTMLInputElement | null>;
   onAbrirCorreccion: (nombre: string, valorInicial: string) => void;
@@ -233,6 +304,9 @@ interface VistaResultadoContenidoProps {
   onCambiarValorInput: (v: string) => void;
   onGuardarCorreccion: (campo: string, valor: string) => void;
   onValidar: () => void;
+  onDescartar: () => void;
+  onMantener: () => void;
+  onPedirNuevaFoto: (motivo?: string) => void;
   onSubirOtraFoto: (file: File) => void;
   onNavegarDoc: (id: number) => void;
   onIrSubir: () => void;
@@ -247,6 +321,9 @@ function VistaResultadoContenido({
   exitoAccion,
   guardandoCampo,
   validando,
+  descartando,
+  manteniendo,
+  pidiendoNuevaFoto,
   subiendoOtraFoto,
   inputOtraFotoRef,
   onAbrirCorreccion,
@@ -254,6 +331,9 @@ function VistaResultadoContenido({
   onCambiarValorInput,
   onGuardarCorreccion,
   onValidar,
+  onDescartar,
+  onMantener,
+  onPedirNuevaFoto,
   onSubirOtraFoto,
   onNavegarDoc,
   onIrSubir,
@@ -308,6 +388,17 @@ function VistaResultadoContenido({
 
   const reglasConError = documento.validacion ? !documento.validacion.valida : true;
   const yaValidado = documento.estado === "validado";
+  const esDescartado = documento.estado === "descartado";
+  const esRequiereNuevaFoto = documento.estado === "requiere_nueva_foto";
+  const tieneDuplicadoPendiente =
+    documento.duplicado_de !== null && !esDescartado;
+  const bloqueoConfirmar =
+    reglasConError ||
+    yaValidado ||
+    esDescartado ||
+    esRequiereNuevaFoto ||
+    tieneDuplicadoPendiente ||
+    validando;
 
   function prepararYAbrirCorreccion(nombre: string) {
     const campo = mapaCampos.get(nombre);
@@ -515,27 +606,20 @@ function VistaResultadoContenido({
               <button
                 type="button"
                 className="btn btn-secundario btn-ancho"
-                disabled={subiendoOtraFoto}
-                onClick={() => inputOtraFotoRef.current?.click()}
+                disabled={pidiendoNuevaFoto}
+                onClick={() =>
+                  onPedirNuevaFoto(
+                    `Foto poco legible en ${etiquetaCampo.toLowerCase()}. Se solicitó nueva captura a bodega.`
+                  )
+                }
               >
-                {subiendoOtraFoto ? "Subiendo nueva foto..." : "Pedir otra foto a bodega"}
+                {pidiendoNuevaFoto
+                  ? "Marcando documento..."
+                  : "Pedir otra foto a bodega"}
               </button>
             </form>
           </aside>
         </div>
-
-        <input
-          ref={inputOtraFotoRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onSubirOtraFoto(f);
-            e.target.value = "";
-          }}
-        />
       </div>
     );
   }
@@ -562,6 +646,48 @@ function VistaResultadoContenido({
           {emisor || "Proveedor"}
         </div>
         <h1 style={{ margin: "2px 0 14px", fontSize: 26, fontWeight: 700 }}>{tituloDoc}</h1>
+
+        {tieneDuplicadoPendiente && (
+          <div className="alerta alerta-ambar" style={{ flexDirection: "column", marginBottom: 14 }}>
+            <span>
+              {documento.duplicado_info
+                ? mensajeDuplicado(documento.duplicado_info)
+                : "Posible documento duplicado"}
+            </span>
+            <div style={{ display: "flex", gap: 8, width: "100%" }}>
+              <button
+                type="button"
+                className="btn btn-secundario btn-sm"
+                style={{ flex: 1 }}
+                disabled={descartando || manteniendo}
+                onClick={onDescartar}
+              >
+                {descartando ? "Descartando..." : "Descartar"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-contorno btn-sm"
+                style={{ flex: 1 }}
+                disabled={descartando || manteniendo}
+                onClick={onMantener}
+              >
+                {manteniendo ? "Guardando..." : "Mantener"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {esDescartado && (
+          <div className="alerta alerta-ambar" style={{ marginBottom: 14 }}>
+            <span>Este documento fue descartado como duplicado.</span>
+          </div>
+        )}
+
+        {esRequiereNuevaFoto && (
+          <div className="alerta alerta-coral" style={{ marginBottom: 14 }}>
+            <span>{documento.mensaje_error || "Se solicitó otra foto a bodega."}</span>
+          </div>
+        )}
 
         {documento.origen !== "xml" && (
           <div style={{ marginBottom: 16 }}>
@@ -658,11 +784,19 @@ function VistaResultadoContenido({
 
         <button
           type="button"
-          className={reglasConError || yaValidado ? "btn btn-contorno btn-ancho" : "btn btn-primario btn-ancho"}
-          disabled={reglasConError || yaValidado || validando}
+          className={bloqueoConfirmar ? "btn btn-contorno btn-ancho" : "btn btn-primario btn-ancho"}
+          disabled={bloqueoConfirmar}
           onClick={onValidar}
         >
-          {yaValidado ? "Documento confirmado" : validando ? "Confirmando..." : textoConfirmar}
+          {yaValidado
+            ? "Documento confirmado"
+            : esDescartado
+              ? "Documento descartado"
+              : esRequiereNuevaFoto
+                ? "Requiere nueva foto"
+                : validando
+                  ? "Confirmando..."
+                  : textoConfirmar}
         </button>
       </div>
 
@@ -711,13 +845,77 @@ function VistaResultadoContenido({
               </div>
             )}
 
+            {tieneDuplicadoPendiente && (
+              <div className="alerta alerta-ambar" style={{ flexDirection: "column", gap: 10 }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                  <IconoAdvertenciaAmbar />
+                  <span>
+                    {documento.duplicado_info
+                      ? mensajeDuplicado(documento.duplicado_info)
+                      : "Posible documento duplicado"}
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-secundario btn-sm"
+                    disabled={descartando || manteniendo}
+                    onClick={onDescartar}
+                  >
+                    {descartando ? "Descartando..." : "Descartar"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-contorno btn-sm"
+                    disabled={descartando || manteniendo}
+                    onClick={onMantener}
+                  >
+                    {manteniendo ? "Guardando..." : "Mantener"}
+                  </button>
+                  {documento.duplicado_de && (
+                    <button
+                      type="button"
+                      className="btn btn-contorno btn-sm"
+                      onClick={() => onNavegarDoc(documento.duplicado_de as number)}
+                    >
+                      Ver original
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {esDescartado && (
+              <div className="alerta alerta-ambar">
+                <span>Documento descartado. Ya no aparece en la cola por revisar.</span>
+              </div>
+            )}
+
+            {esRequiereNuevaFoto && (
+              <div className="alerta alerta-coral" style={{ flexDirection: "column", gap: 10 }}>
+                <span>
+                  {documento.mensaje_error || "Se solicitó otra foto a bodega para este documento."}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secundario btn-sm"
+                  style={{ alignSelf: "flex-start" }}
+                  disabled={subiendoOtraFoto}
+                  onClick={() => inputOtraFotoRef.current?.click()}
+                >
+                  {subiendoOtraFoto ? "Subiendo nueva foto..." : "Subir foto de reemplazo"}
+                </button>
+              </div>
+            )}
+
             <div className="lista-campos">
               {CAMPOS_PANEL.slice(0, 4).map((nombre) => {
                 const c = mapaCampos.get(nombre);
                 if (!c) return null;
                 const marcado =
                   camposConError.has(nombre) || (!c.corregido && camposBajaConf.has(nombre));
-                const conf = c.corregido ? 100 : (c.confianza ?? 0);
+                const conf = Math.min(100, Math.max(0, c.corregido ? 100 : (c.confianza ?? 0)));
+                const confBaja = conf < 80;
                 return (
                   <div
                     key={nombre}
@@ -738,11 +936,11 @@ function VistaResultadoContenido({
                       {formatearValorCampo(nombre, c.valor_efectivo)}
                     </span>
                     <span className="conf-bloque">
-                      <span>{conf}</span>
+                      <span style={{ color: confBaja ? "var(--coral)" : undefined }}>{conf}</span>
                       <span className="conf-barra">
                         <span
-                          className={`conf-barra-relleno${marcado ? " baja" : ""}`}
-                          style={{ width: `${Math.min(100, Math.max(0, conf))}%` }}
+                          className={`conf-barra-relleno${confBaja ? " baja" : ""}`}
+                          style={{ width: `${conf}%` }}
                         />
                       </span>
                     </span>
@@ -769,7 +967,8 @@ function VistaResultadoContenido({
                 if (!c) return null;
                 const marcado =
                   camposConError.has(nombre) || (!c.corregido && camposBajaConf.has(nombre));
-                const conf = c.corregido ? 100 : (c.confianza ?? 0);
+                const conf = Math.min(100, Math.max(0, c.corregido ? 100 : (c.confianza ?? 0)));
+                const confBaja = conf < 80;
                 return (
                   <div
                     key={nombre}
@@ -786,11 +985,11 @@ function VistaResultadoContenido({
                       {formatearValorCampo(nombre, c.valor_efectivo)}
                     </span>
                     <span className="conf-bloque">
-                      <span style={{ color: marcado ? "var(--coral)" : undefined }}>{conf}</span>
+                      <span style={{ color: confBaja ? "var(--coral)" : undefined }}>{conf}</span>
                       <span className="conf-barra">
                         <span
-                          className={`conf-barra-relleno${marcado ? " baja" : ""}`}
-                          style={{ width: `${Math.min(100, Math.max(0, conf))}%` }}
+                          className={`conf-barra-relleno${confBaja ? " baja" : ""}`}
+                          style={{ width: `${conf}%` }}
                         />
                       </span>
                     </span>
@@ -809,7 +1008,7 @@ function VistaResultadoContenido({
             )}
 
             <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
-              {primerCampoMarcado && !yaValidado && (
+              {primerCampoMarcado && !yaValidado && !esDescartado && !esRequiereNuevaFoto && (
                 <button
                   type="button"
                   className="btn btn-primario btn-ancho"
@@ -822,26 +1021,36 @@ function VistaResultadoContenido({
               <button
                 type="button"
                 className={
-                  !primerCampoMarcado && !reglasConError && !yaValidado
+                  !primerCampoMarcado && !bloqueoConfirmar
                     ? "btn btn-primario btn-ancho"
                     : "btn btn-contorno btn-ancho"
                 }
-                disabled={reglasConError || yaValidado || validando}
+                disabled={bloqueoConfirmar}
                 onClick={onValidar}
               >
                 {yaValidado
                   ? "Documento confirmado"
-                  : validando
-                    ? "Confirmando..."
-                    : textoConfirmar}
+                  : esDescartado
+                    ? "Documento descartado"
+                    : esRequiereNuevaFoto
+                      ? "Requiere nueva foto"
+                      : validando
+                        ? "Confirmando..."
+                        : textoConfirmar}
               </button>
 
               <p style={{ margin: "2px 0 0", fontSize: 12, color: "var(--texto-apagado)" }}>
-                {reglasConError
-                  ? "Para confirmar, revisa los datos marcados. La confianza va de 0 a 100."
-                  : yaValidado
-                    ? "Documento validado y registrado en el historial."
-                    : "Todas las reglas de verificación pasaron. Haz clic en un campo si deseas editarlo."}
+                {tieneDuplicadoPendiente
+                  ? "Resuelve el aviso de duplicado (Descartar o Mantener) antes de confirmar."
+                  : esDescartado
+                    ? "Documento descartado. Puedes consultarlo en el historial."
+                    : esRequiereNuevaFoto
+                      ? "Se solicitó una nueva foto a bodega."
+                      : reglasConError
+                        ? "Para confirmar, revisa los datos marcados. La confianza va de 0 a 100."
+                        : yaValidado
+                          ? "Documento validado y registrado en el historial."
+                          : "Todas las reglas de verificación pasaron. Haz clic en un campo si deseas editarlo."}
               </p>
             </div>
           </aside>
@@ -872,7 +1081,7 @@ function BarraColaStrip({
   docSiguiente,
   onNavegarDoc,
 }: {
-  cola: Array<{ id: number; estado: string }>;
+  cola: Array<{ id: number; estado: string; origen: "foto" | "pdf" | "xml" }>;
   documentoActualId: number;
   tituloDoc: string;
   idxActual: number;
@@ -900,6 +1109,18 @@ function BarraColaStrip({
                 onClick={() => onNavegarDoc(item.id)}
                 title={`Documento #${item.id} (${item.estado})`}
               >
+                <span className="miniatura-marco">
+                  {item.origen === "xml" ? (
+                    <span className="miniatura-xml-tag">XML</span>
+                  ) : (
+                    <ProtectedImage
+                      documentoId={item.id}
+                      alt={`Miniatura documento ${item.id}`}
+                      className="miniatura-img"
+                      compacto
+                    />
+                  )}
+                </span>
                 <span className="miniatura-punto" style={{ backgroundColor: colorPunto }} />
               </button>
             );
@@ -907,7 +1128,11 @@ function BarraColaStrip({
         </div>
         <div style={{ fontSize: 13.5, color: "var(--texto-secundario)", whiteSpace: "nowrap" }}>
           <strong style={{ color: "var(--texto-principal)" }}>{tituloDoc}</strong>
-          {idxActual >= 0 && ` · ${idxActual + 1} de ${cola.length} documentos`}
+          {idxActual >= 0
+            ? ` · ${idxActual + 1} de ${cola.length} pendientes`
+            : cola.length > 0
+              ? ` · ${cola.length} pendientes en cola`
+              : " · sin pendientes en cola"}
         </div>
       </div>
 

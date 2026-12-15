@@ -5,10 +5,9 @@ import io
 import math
 from pathlib import Path
 import re
-from typing import Any
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -77,6 +76,12 @@ NOMBRES_CAMPOS: tuple[str, ...] = (
 
 CAMPOS_ENTEROS = {"neto", "iva", "total"}
 
+ESTADOS_IGNORADOS_DUPLICADO = {
+    EstadoDocumento.DESCARTADO.value,
+    EstadoDocumento.ERROR.value,
+    EstadoDocumento.REQUIERE_NUEVA_FOTO.value,
+}
+
 EXTENSIONES_MEDIA_TYPE = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -85,6 +90,14 @@ EXTENSIONES_MEDIA_TYPE = {
     ".pdf": "application/pdf",
     ".xml": "application/xml",
 }
+
+
+class DuplicadoInfoResponse(BaseModel):
+    id: int
+    tipo_documento: str | None = None
+    folio: str | None = None
+    subido_en: datetime
+    estado: str
 
 
 class CampoDocumentoResponse(BaseModel):
@@ -123,6 +136,8 @@ class DocumentoResumenResponse(BaseModel):
     fuente: str
     estado: str
     mensaje_error: str | None = None
+    duplicado_de: int | None = None
+    duplicado_info: DuplicadoInfoResponse | None = None
     tipo_documento: str | None = None
     rut_emisor: str | None = None
     razon_social_emisor: str | None = None
@@ -158,6 +173,8 @@ class DocumentoDetalleResponse(BaseModel):
     fuente: str
     estado: str
     mensaje_error: str | None = None
+    duplicado_de: int | None = None
+    duplicado_info: DuplicadoInfoResponse | None = None
     proveedor_ia: str | None = None
     modelo_ia: str | None = None
     version_prompt: str | None = None
@@ -179,6 +196,20 @@ class CorreccionCampoRequest(BaseModel):
     valor: str | int | None = Field(
         ...,
         description="Nuevo valor corregido para el campo.",
+    )
+
+
+class ValidarDocumentoRequest(BaseModel):
+    confirmar_duplicado: bool = Field(
+        default=False,
+        description="Debe enviarse en true para confirmar explicitamente un posible duplicado o re-validacion.",
+    )
+
+
+class PedirNuevaFotoRequest(BaseModel):
+    motivo: str | None = Field(
+        default=None,
+        description="Motivo opcional por el cual se solicita una nueva foto.",
     )
 
 
@@ -259,6 +290,58 @@ def _normalizar_valor_campo_para_db(nombre: str, valor: str | int | None) -> str
     return texto or None
 
 
+def _buscar_posible_duplicado(
+    db: Session,
+    documento_id_actual: int,
+    rut_emisor: str | None,
+    tipo_documento: str | None,
+    folio: str | None,
+) -> Documento | None:
+    """Busca un documento previo activo con mismo rut_emisor, tipo_documento y folio."""
+    rut_norm = normalizar_rut(rut_emisor) if rut_emisor else None
+    folio_norm = normalizar_folio(folio) if folio else None
+    tipo_norm = tipo_documento.strip().lower() if tipo_documento else None
+
+    if not rut_norm or not tipo_norm or not folio_norm:
+        return None
+
+    candidatos = list(
+        db.scalars(
+            select(Documento)
+            .where(
+                Documento.id != documento_id_actual,
+                Documento.estado.notin_(ESTADOS_IGNORADOS_DUPLICADO),
+            )
+            .options(selectinload(Documento.campos))
+            .order_by(Documento.id.asc())
+        ).all()
+    )
+
+    for doc in candidatos:
+        mapa = {c.nombre: _valor_efectivo_campo(c) for c in doc.campos}
+        c_rut = normalizar_rut(mapa.get("rut_emisor")) if mapa.get("rut_emisor") else None
+        c_folio = normalizar_folio(mapa.get("folio")) if mapa.get("folio") else None
+        c_tipo = (mapa.get("tipo_documento") or "").strip().lower() or None
+        if c_rut == rut_norm and c_tipo == tipo_norm and c_folio == folio_norm:
+            return doc
+
+    return None
+
+
+def _construir_duplicado_info(documento: Documento) -> DuplicadoInfoResponse | None:
+    orig = documento.documento_original
+    if orig is None:
+        return None
+    mapa = {c.nombre: _valor_efectivo_campo(c) for c in orig.campos}
+    return DuplicadoInfoResponse(
+        id=orig.id,
+        tipo_documento=mapa.get("tipo_documento"),
+        folio=mapa.get("folio"),
+        subido_en=orig.subido_en,
+        estado=orig.estado,
+    )
+
+
 def _reconstruir_extraccion(documento: Documento) -> ExtraccionDocumento | None:
     """Reconstruye ExtraccionDocumento desde las filas de campos e items para evaluar reglas."""
     if not documento.campos:
@@ -270,7 +353,6 @@ def _reconstruir_extraccion(documento: Documento) -> ExtraccionDocumento | None:
         c = mapa.get(nombre)
         if c is None:
             return 0
-        # Si un humano ya reviso/corrigio el campo, su confianza efectiva pasa a 100
         if c.corregido:
             return 100
         return int(c.confianza) if c.confianza is not None else 0
@@ -403,6 +485,7 @@ def _cargar_documento_completo(db: Session, documento_id: int) -> Documento | No
         .where(Documento.id == documento_id)
         .options(
             selectinload(Documento.usuario),
+            selectinload(Documento.documento_original).selectinload(Documento.campos),
             selectinload(Documento.campos)
             .selectinload(Campo.correcciones)
             .selectinload(Correccion.usuario),
@@ -412,7 +495,10 @@ def _cargar_documento_completo(db: Session, documento_id: int) -> Documento | No
     return db.scalar(stmt)
 
 
-def _serializar_resumen(documento: Documento, umbral_confianza: int = 80) -> DocumentoResumenResponse:
+def _serializar_resumen(
+    documento: Documento,
+    umbral_confianza: int = 80,
+) -> DocumentoResumenResponse:
     mapa = {c.nombre: _valor_efectivo_campo(c) for c in documento.campos}
     tiempo_seg, tiempo_min = _calcular_tiempos(documento)
     fuente = "xml" if documento.origen == OrigenDocumento.XML.value else "ia"
@@ -435,6 +521,8 @@ def _serializar_resumen(documento: Documento, umbral_confianza: int = 80) -> Doc
         fuente=fuente,
         estado=documento.estado,
         mensaje_error=documento.mensaje_error,
+        duplicado_de=documento.duplicado_de,
+        duplicado_info=_construir_duplicado_info(documento),
         tipo_documento=mapa.get("tipo_documento"),
         rut_emisor=mapa.get("rut_emisor"),
         razon_social_emisor=mapa.get("razon_social_emisor"),
@@ -524,6 +612,8 @@ def _serializar_detalle(
         fuente=fuente,
         estado=documento.estado,
         mensaje_error=documento.mensaje_error,
+        duplicado_de=documento.duplicado_de,
+        duplicado_info=_construir_duplicado_info(documento),
         proveedor_ia=documento.proveedor_ia,
         modelo_ia=documento.modelo_ia,
         version_prompt=documento.version_prompt,
@@ -564,13 +654,18 @@ def _filtrar_documentos(
         select(Documento)
         .options(
             selectinload(Documento.usuario),
+            selectinload(Documento.documento_original).selectinload(Documento.campos),
             selectinload(Documento.campos),
             selectinload(Documento.items),
         )
         .order_by(Documento.subido_en.desc(), Documento.id.desc())
     )
     if estado:
-        stmt = stmt.where(Documento.estado == estado)
+        estados = [e.strip() for e in estado.split(",") if e.strip()]
+        if len(estados) == 1:
+            stmt = stmt.where(Documento.estado == estados[0])
+        elif estados:
+            stmt = stmt.where(Documento.estado.in_(estados))
 
     documentos = list(db.scalars(stmt).all())
     texto_busqueda = q.strip().lower() if q else ""
@@ -603,7 +698,7 @@ def _filtrar_documentos(
     "",
     response_model=DocumentoDetalleResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Sube una foto o PDF, extrae con IA, aplica reglas y guarda en base de datos",
+    summary="Sube una foto o PDF, extrae con IA, aplica reglas, detecta duplicados y guarda",
 )
 async def crear_documento(
     archivo: UploadFile = File(
@@ -683,6 +778,19 @@ async def crear_documento(
         umbral_confianza=settings.umbral_confianza,
     )
 
+    tipo_val = (
+        datos_normalizados.tipo_documento.valor.value
+        if datos_normalizados.tipo_documento.valor is not None
+        else None
+    )
+    duplicado_original = _buscar_posible_duplicado(
+        db=db,
+        documento_id_actual=documento.id,
+        rut_emisor=datos_normalizados.rut_emisor.valor,
+        tipo_documento=tipo_val,
+        folio=datos_normalizados.folio.valor,
+    )
+
     meta = resultado_ia.metadatos
     documento.proveedor_ia = meta.proveedor
     documento.modelo_ia = meta.modelo_ia
@@ -693,7 +801,12 @@ async def crear_documento(
     documento.costo_usd = (
         Decimal(f"{meta.costo_usd:.8f}") if meta.costo_usd is not None else None
     )
-    documento.estado = validacion.estado_sugerido
+    documento.duplicado_de = duplicado_original.id if duplicado_original else None
+    documento.estado = (
+        EstadoDocumento.POR_REVISAR.value
+        if duplicado_original is not None
+        else validacion.estado_sugerido
+    )
     documento.mensaje_error = None
 
     _persistir_campos_e_items(db, documento, datos_normalizados)
@@ -769,6 +882,22 @@ async def importar_documento_xml(
     db.add(documento)
     db.flush()
 
+    tipo_val = (
+        datos_normalizados.tipo_documento.valor.value
+        if datos_normalizados.tipo_documento.valor is not None
+        else None
+    )
+    duplicado_original = _buscar_posible_duplicado(
+        db=db,
+        documento_id_actual=documento.id,
+        rut_emisor=datos_normalizados.rut_emisor.valor,
+        tipo_documento=tipo_val,
+        folio=datos_normalizados.folio.valor,
+    )
+    if duplicado_original is not None:
+        documento.duplicado_de = duplicado_original.id
+        documento.estado = EstadoDocumento.POR_REVISAR.value
+
     _persistir_campos_e_items(db, documento, datos_normalizados)
     db.commit()
 
@@ -789,7 +918,7 @@ def listar_documentos(
     ),
     estado: str | None = Query(
         default=None,
-        description="Filtro por estado: procesando, por_revisar, listo, validado o error.",
+        description="Uno o varios estados separados por coma (ej. por_revisar,listo).",
     ),
     fecha_desde: date | None = Query(
         default=None,
@@ -1079,7 +1208,79 @@ def corregir_campo(
 
     settings = get_settings()
     extraccion = _reconstruir_extraccion(documento)
-    if extraccion is not None and documento.estado != EstadoDocumento.VALIDADO.value:
+    if extraccion is not None and documento.estado not in (
+        EstadoDocumento.VALIDADO.value,
+        EstadoDocumento.DESCARTADO.value,
+    ):
+        validacion = evaluar_documento(
+            extraccion,
+            umbral_confianza=settings.umbral_confianza,
+        )
+        documento.estado = (
+            EstadoDocumento.POR_REVISAR.value
+            if documento.duplicado_de is not None
+            else validacion.estado_sugerido
+        )
+
+    db.commit()
+
+    doc_recargado = _cargar_documento_completo(db, documento_id)
+    assert doc_recargado is not None
+    return _serializar_detalle(doc_recargado, settings.umbral_confianza)
+
+
+@router.put(
+    "/{documento_id}/descartar",
+    response_model=DocumentoDetalleResponse,
+    summary="Marca un documento como descartado (por ejemplo, un duplicado)",
+)
+def descartar_documento(
+    documento_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+) -> DocumentoDetalleResponse:
+    _ = usuario
+    documento = _cargar_documento_completo(db, documento_id)
+    if documento is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Documento {documento_id} no encontrado.",
+        )
+
+    documento.estado = EstadoDocumento.DESCARTADO.value
+    db.commit()
+
+    settings = get_settings()
+    doc_recargado = _cargar_documento_completo(db, documento_id)
+    assert doc_recargado is not None
+    return _serializar_detalle(doc_recargado, settings.umbral_confianza)
+
+
+@router.put(
+    "/{documento_id}/mantener",
+    response_model=DocumentoDetalleResponse,
+    summary="Confirma mantener un documento marcado como posible duplicado",
+)
+def mantener_documento_duplicado(
+    documento_id: int,
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+) -> DocumentoDetalleResponse:
+    _ = usuario
+    documento = _cargar_documento_completo(db, documento_id)
+    if documento is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Documento {documento_id} no encontrado.",
+        )
+
+    documento.duplicado_de = None
+    settings = get_settings()
+    extraccion = _reconstruir_extraccion(documento)
+    if extraccion is not None and documento.estado not in (
+        EstadoDocumento.VALIDADO.value,
+        EstadoDocumento.DESCARTADO.value,
+    ):
         validacion = evaluar_documento(
             extraccion,
             umbral_confianza=settings.umbral_confianza,
@@ -1094,12 +1295,13 @@ def corregir_campo(
 
 
 @router.put(
-    "/{documento_id}/validar",
+    "/{documento_id}/pedir-nueva-foto",
     response_model=DocumentoDetalleResponse,
-    summary="Valida y cierra un documento si todas las reglas de error aprueban",
+    summary="Marca el documento como requiere_nueva_foto visible en cola e historial",
 )
-def validar_documento(
+def pedir_nueva_foto(
     documento_id: int,
+    datos: PedirNuevaFotoRequest | None = Body(default=None),
     usuario: Usuario = Depends(obtener_usuario_actual),
     db: Session = Depends(get_db),
 ) -> DocumentoDetalleResponse:
@@ -1111,10 +1313,63 @@ def validar_documento(
             detail=f"Documento {documento_id} no encontrado.",
         )
 
-    if documento.estado == EstadoDocumento.ERROR.value or not documento.campos:
+    motivo = (datos.motivo.strip() if datos and datos.motivo else "") or (
+        "Se solicito una nueva foto a bodega por imagen poco legible o incompleta."
+    )
+    documento.estado = EstadoDocumento.REQUIERE_NUEVA_FOTO.value
+    documento.mensaje_error = motivo
+    db.commit()
+
+    settings = get_settings()
+    doc_recargado = _cargar_documento_completo(db, documento_id)
+    assert doc_recargado is not None
+    return _serializar_detalle(doc_recargado, settings.umbral_confianza)
+
+
+@router.put(
+    "/{documento_id}/validar",
+    response_model=DocumentoDetalleResponse,
+    summary="Valida y cierra un documento si todas las reglas de error aprueban",
+)
+def validar_documento(
+    documento_id: int,
+    datos: ValidarDocumentoRequest | None = Body(default=None),
+    usuario: Usuario = Depends(obtener_usuario_actual),
+    db: Session = Depends(get_db),
+) -> DocumentoDetalleResponse:
+    _ = usuario
+    confirmar_duplicado = bool(datos.confirmar_duplicado) if datos else False
+
+    documento = _cargar_documento_completo(db, documento_id)
+    if documento is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Documento {documento_id} no encontrado.",
+        )
+
+    if documento.estado == EstadoDocumento.VALIDADO.value and not confirmar_duplicado:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este documento ya fue validado anteriormente. Envia confirmar_duplicado=true si deseas reconfirmarlo.",
+        )
+
+    if documento.estado in (
+        EstadoDocumento.ERROR.value,
+        EstadoDocumento.DESCARTADO.value,
+        EstadoDocumento.REQUIERE_NUEVA_FOTO.value,
+    ) or not documento.campos:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No se puede validar un documento en estado error o sin campos extraidos.",
+            detail=f"No se puede validar un documento en estado '{documento.estado}' o sin campos extraidos.",
+        )
+
+    if documento.duplicado_de is not None and not confirmar_duplicado:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Posible duplicado del documento #{documento.duplicado_de}. "
+                "Descartalo, seleccionalo para mantener o confirma explicitamente con confirmar_duplicado=true."
+            ),
         )
 
     settings = get_settings()
@@ -1141,6 +1396,8 @@ def validar_documento(
         else:
             campo.corregido = campo.valor_final != campo.valor_ia
 
+    if confirmar_duplicado:
+        documento.duplicado_de = None
     documento.validado_en = datetime.now(timezone.utc)
     documento.estado = EstadoDocumento.VALIDADO.value
     db.commit()

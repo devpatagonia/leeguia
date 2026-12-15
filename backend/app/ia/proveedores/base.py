@@ -26,7 +26,7 @@ except ImportError:
 from app.normalizacion import normalizar_monto
 from app.schemas import ExtraccionDocumento, ResultadoExtraccionIA
 
-VERSION_PROMPT = "v1.1"
+VERSION_PROMPT = "v1.2"
 
 PROMPT_EXTRACCION = """Analiza la imagen de este documento tributario chileno (guia de despacho o factura) y extrae los datos solicitados en JSON.
 
@@ -36,6 +36,7 @@ Campos a extraer:
 - items: lista de lineas con descripcion, cantidad y monto de cada linea.
 - neto, iva, total.
 - Para cada campo devuelve valor, confianza (entero 0 a 100 segun legibilidad y certeza) y bbox [ymin, xmin, ymax, xmax] normalizado de 0 a 1000 sobre la imagen.
+- En bbox [ymin, xmin, ymax, xmax], encierra ajustadamente solo el valor extraido: para neto, iva y total encierra exclusivamente el monto numerico a la derecha, sin incluir la etiqueta de texto.
 - No inventes valores: si un campo no aparece o es ilegible, devuelve valor null y confianza baja.
 """
 
