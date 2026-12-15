@@ -1,0 +1,32 @@
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+
+# Entornos virtuales Python
+.venv/
+venv/
+env/
+
+# Cache y compilados Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Archivos subidos por usuarios
+uploads/
+
+# Frontend / Node
+node_modules/
+frontend/dist/
+
+# Logs y temporales
+*.log
+.DS_Store
+Thumbs.db

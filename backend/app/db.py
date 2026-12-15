@@ -1,0 +1,34 @@
+from collections.abc import Generator
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from app.config import get_settings
+
+
+class Base(DeclarativeBase):
+    """Clase base para los modelos ORM de SQLAlchemy."""
+
+
+settings = get_settings()
+
+engine = create_engine(
+    settings.database_url,
+    pool_pre_ping=True,
+)
+
+SessionLocal = sessionmaker(
+    bind=engine,
+    autocommit=False,
+    autoflush=False,
+    class_=Session,
+)
+
+
+def get_db() -> Generator[Session, None, None]:
+    """Entrega una sesion de base de datos por solicitud HTTP."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

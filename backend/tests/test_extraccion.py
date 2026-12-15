@@ -1,0 +1,159 @@
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.ia.extractor import (
+    VERSION_PROMPT,
+    ErrorConfiguracionIA,
+    ErrorExtraccionIA,
+    extraer_documento_desde_imagen,
+)
+from app.main import app
+from app.routers import extraccion as router_extraccion
+from app.schemas import (
+    CampoEntero,
+    CampoTexto,
+    CampoTipoDocumento,
+    ExtraccionDocumento,
+    ItemExtraido,
+    MetadatosExtraccion,
+    ResultadoExtraccionIA,
+    TipoDocumento,
+)
+
+
+def _extraccion_ejemplo(total: int = 1485120) -> ExtraccionDocumento:
+    return ExtraccionDocumento(
+        tipo_documento=CampoTipoDocumento(valor=TipoDocumento.GUIA_DESPACHO, confianza=98),
+        rut_emisor=CampoTexto(valor="12345670-K", confianza=96, bbox=[100, 50, 140, 260]),
+        razon_social_emisor=CampoTexto(valor="Aridos y Maderas Quilleco Ltda.", confianza=95),
+        folio=CampoTexto(valor="4821", confianza=99),
+        fecha_emision=CampoTexto(valor="2026-12-10", confianza=97),
+        rut_receptor=CampoTexto(valor="12345675-0", confianza=94),
+        items=[
+            ItemExtraido(descripcion="Ripio lavado m3", cantidad=12.0, monto=1248000),
+        ],
+        neto=CampoEntero(valor=1248000, confianza=96),
+        iva=CampoEntero(valor=237120, confianza=96),
+        total=CampoEntero(valor=total, confianza=95),
+    )
+
+
+class _ClienteFakeGemini:
+    def __init__(self, respuesta: object | None = None, error: Exception | None = None) -> None:
+        self._respuesta = respuesta
+        self._error = error
+        self.llamadas: list[dict] = []
+        self.models = self
+
+    def generate_content(self, **kwargs):
+        self.llamadas.append(kwargs)
+        if self._error is not None:
+            raise self._error
+        return self._respuesta
+
+
+class TestExtractorIA:
+    def test_extrae_con_modelo_desde_settings_y_devuelve_metricas(self) -> None:
+        datos = _extraccion_ejemplo()
+        respuesta_fake = SimpleNamespace(
+            parsed=datos,
+            text=datos.model_dump_json(),
+            usage_metadata=SimpleNamespace(
+                prompt_token_count=410,
+                candidates_token_count=195,
+            ),
+        )
+        cliente_fake = _ClienteFakeGemini(respuesta=respuesta_fake)
+        settings = Settings(
+            gemini_api_key="clave-de-prueba",
+            gemini_model="modelo-desde-env",
+        )
+
+        resultado = extraer_documento_desde_imagen(
+            imagen_bytes=b"\x89PNG\r\n\x1a\nfalso",
+            mime_type="image/png",
+            settings=settings,
+            client=cliente_fake,
+        )
+
+        assert resultado.datos == datos
+        assert resultado.metadatos.modelo_ia == "modelo-desde-env"
+        assert resultado.metadatos.version_prompt == VERSION_PROMPT
+        assert resultado.metadatos.tokens_entrada == 410
+        assert resultado.metadatos.tokens_salida == 195
+        assert resultado.metadatos.latencia_ms >= 0
+        assert cliente_fake.llamadas[0]["model"] == "modelo-desde-env"
+
+    def test_falla_si_falta_gemini_model(self) -> None:
+        settings = Settings(gemini_api_key="clave-de-prueba", gemini_model="")
+        with pytest.raises(ErrorConfiguracionIA):
+            extraer_documento_desde_imagen(
+                imagen_bytes=b"img",
+                mime_type="image/png",
+                settings=settings,
+            )
+
+    def test_falla_si_api_lanza_excepcion(self) -> None:
+        cliente_fake = _ClienteFakeGemini(error=RuntimeError("timeout de red"))
+        settings = Settings(gemini_api_key="clave-de-prueba", gemini_model="modelo-test")
+        with pytest.raises(ErrorExtraccionIA):
+            extraer_documento_desde_imagen(
+                imagen_bytes=b"img",
+                mime_type="image/png",
+                settings=settings,
+                client=cliente_fake,
+            )
+
+
+class TestEndpointExtraerPrueba:
+    def test_rechaza_archivo_no_imagen(self) -> None:
+        client = TestClient(app)
+        resp = client.post(
+            "/extraer-prueba",
+            files={"archivo": ("doc.txt", b"hola", "text/plain")},
+        )
+        assert resp.status_code == 400
+
+    def test_devuelve_json_extraido_y_reglas_aplicadas(self, monkeypatch) -> None:
+        def _fake_extractor(imagen_bytes: bytes, mime_type: str, settings=None, client=None):
+            return ResultadoExtraccionIA(
+                datos=_extraccion_ejemplo(total=1465120),
+                metadatos=MetadatosExtraccion(
+                    modelo_ia="modelo-prueba",
+                    version_prompt=VERSION_PROMPT,
+                    latencia_ms=320,
+                    tokens_entrada=300,
+                    tokens_salida=150,
+                ),
+            )
+
+        monkeypatch.setattr(
+            router_extraccion,
+            "extraer_documento_desde_imagen",
+            _fake_extractor,
+        )
+
+        client = TestClient(app)
+        resp = client.post(
+            "/extraer-prueba",
+            files={"archivo": ("guia.png", b"\x89PNG\r\n\x1a\n1234", "image/png")},
+        )
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["datos"]["folio"]["valor"] == "4821"
+        assert body["metadatos"]["modelo_ia"] == "modelo-prueba"
+        assert body["metadatos"]["latencia_ms"] == 320
+        assert body["validacion"]["valida"] is False
+        assert body["validacion"]["estado_sugerido"] == "por_revisar"
+        assert body["validacion"]["errores"][0]["regla"] == "neto_mas_iva_igual_total"
+        assert body["validacion"]["errores"][0]["valor_sugerido"] == 1485120
+
+    def test_health_endpoint(self) -> None:
+        client = TestClient(app)
+        resp = client.get("/health")
+        assert resp.status_code == 200
+        assert resp.json() == {"estado": "ok"}
